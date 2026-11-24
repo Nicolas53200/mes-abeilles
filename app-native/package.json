@@ -1,0 +1,20 @@
+{
+  "name": "mes-abeilles-app",
+  "version": "0.1.0-native",
+  "private": true,
+  "description": "Emballage natif (Capacitor) de l'application web Mes Abeilles. Étape 1 : à l'identique, sans Mode Vocal.",
+  "scripts": {
+    "build:web": "bash scripts/build-web.sh",
+    "sync": "npm run build:web && npx cap sync android",
+    "ouvrir:android": "npm run sync && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "6.1.2",
+    "@capacitor/android": "6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.1.2"
+  },
+  "comment_isolation": "Projet SÉPARÉ. Il ne modifie jamais les fichiers de Mes Abeilles : build-web.sh COPIE index.html, sw.js, manifest.json et les icônes depuis la racine du dépôt vers www/ au moment du build. Supprimer ce dossier n'a aucun effet sur Mes Abeilles.",
+  "comment_vocal": "Aucune dépendance vocale ici (ni Vosk, ni micro). Le Mode Vocal est l'étape 2, derrière un interrupteur."
+}

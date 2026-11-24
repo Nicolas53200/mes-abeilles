@@ -1,0 +1,7 @@
+# Généré/installé sur le PC (non versionné)
+node_modules/
+android/
+ios/
+# Copie générée par scripts/build-web.sh
+www/*
+!www/.gitkeep
