@@ -47,6 +47,11 @@ jobs:
 
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
+        with:
+          # On n'installe PAS le vieux paquet obsolete "tools" (il n'existe
+          # plus chez Google et fait echouer l'etape). On prend nous-memes,
+          # a l'etape suivante, uniquement ce dont Capacitor 6 a besoin.
+          packages: ''
 
       - name: Installer la plateforme Android 34
         run: |
