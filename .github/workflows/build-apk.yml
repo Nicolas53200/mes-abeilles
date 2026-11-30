@@ -69,6 +69,22 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Activer Kotlin (requis par le plugin vocal Vosk)
+        working-directory: app-native
+        run: |
+          # Le plugin Vosk est ecrit en Kotlin et fait
+          # apply plugin: 'org.jetbrains.kotlin.android'. Or le projet Android
+          # genere par Capacitor 6 est en Java et ne declare pas le plugin
+          # Gradle Kotlin dans son classpath -> on l'ajoute, juste apres le
+          # plugin Android (version Kotlin compatible AGP 8.2 / Gradle 8.2).
+          GRADLE=android/build.gradle
+          if ! grep -q "kotlin-gradle-plugin" "$GRADLE"; then
+            sed -i "s#\(classpath 'com.android.tools.build:gradle:[0-9.]*'\)#\1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25'#" "$GRADLE"
+          fi
+          grep -q "kotlin-gradle-plugin" "$GRADLE" || { echo "ERREUR: classpath Kotlin non ajoute"; cat "$GRADLE"; exit 1; }
+          echo "----- build.gradle racine (apres ajout Kotlin) -----"
+          cat "$GRADLE"
+
       - name: Autoriser camera (QR), GPS (localisation) et micro (mode vocal)
         working-directory: app-native
         run: |
