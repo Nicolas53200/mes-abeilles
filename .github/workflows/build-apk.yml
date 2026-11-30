@@ -69,23 +69,28 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Autoriser la camera (QR codes) et le GPS (localisation des ruches)
+      - name: Autoriser camera (QR), GPS (localisation) et micro (mode vocal)
         working-directory: app-native
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          # Mes Abeilles utilise la camera (scan QR via getUserMedia) et le GPS
-          # (navigator.geolocation pour localiser une ruche). Dans une app native,
-          # ces permissions doivent etre declarees dans le manifeste, sinon
-          # Android les bloque. On les ajoute juste avant la fermeture </manifest>.
+          # Mes Abeilles utilise la camera (scan QR via getUserMedia), le GPS
+          # (navigator.geolocation) et, pour le mode vocal (Vosk), le micro.
+          # Dans une app native, ces permissions doivent etre declarees dans le
+          # manifeste, sinon Android les bloque. On les ajoute juste avant la
+          # fermeture </manifest>.
           if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
             sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' "$MANIFEST"
           fi
           if ! grep -q "android.permission.ACCESS_FINE_LOCATION" "$MANIFEST"; then
             sed -i 's#</manifest>#    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' "$MANIFEST"
           fi
+          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
+            sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>#' "$MANIFEST"
+          fi
           grep -q "android.permission.CAMERA" "$MANIFEST" || { echo "ERREUR: permission CAMERA manquante"; exit 1; }
           grep -q "android.permission.ACCESS_FINE_LOCATION" "$MANIFEST" || { echo "ERREUR: permission LOCALISATION manquante"; exit 1; }
-          echo "----- AndroidManifest.xml (apres ajout camera + GPS) -----"
+          grep -q "android.permission.RECORD_AUDIO" "$MANIFEST" || { echo "ERREUR: permission MICRO manquante"; exit 1; }
+          echo "----- AndroidManifest.xml (apres ajout camera + GPS + micro) -----"
           cat "$MANIFEST"
 
       - name: Icone Mes Abeilles (logo detoure, fond miel)
@@ -101,6 +106,24 @@ jobs:
           echo "----- icone adaptative (apres correction) -----"
           cat android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           cat android/app/src/main/res/values/ic_launcher_background.xml
+
+      - name: Telecharger le modele vocal francais (Vosk, embarque dans l'APK)
+        working-directory: app-native
+        run: |
+          MODELE=vosk-model-small-fr-0.22
+          ASSETS=android/app/src/main/assets
+          mkdir -p "$ASSETS"
+          echo "Telechargement du modele $MODELE (~41 Mo)..."
+          curl -fL --retry 3 -o modele.zip "https://alphacephei.com/vosk/models/$MODELE.zip"
+          echo "Decompression dans $ASSETS ..."
+          unzip -q modele.zip -d "$ASSETS"
+          rm -f modele.zip
+          # Le plugin charge le modele via loadModel({modelName:"vosk-model-small-fr-0.22"})
+          # qui depaquette assets/<modelName>. Le dossier doit donc exister tel quel.
+          test -d "$ASSETS/$MODELE" || { echo "ERREUR: dossier modele absent apres decompression"; ls -la "$ASSETS"; exit 1; }
+          echo "Modele en place :"
+          du -sh "$ASSETS/$MODELE"
+          ls "$ASSETS/$MODELE"
 
       - name: Compiler l'APK (version de test / debug)
         working-directory: app-native/android
@@ -125,17 +148,23 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-test
-          name: Mes Abeilles - APK de test (etape 1, sans vocal)
+          name: Mes Abeilles - APK de test (avec test micro vocal)
           prerelease: true
           body: |
-            Version de **test** de Mes Abeilles en application Android (etape 1 :
-            a l'identique, **sans Mode Vocal**).
+            Version de **test** de Mes Abeilles en application Android.
+
+            Nouveau : **Mode Rucher - test micro** (etape A du mode vocal). Un
+            bouton micro flottant ouvre un ecran qui affiche en direct ce que la
+            reconnaissance vocale hors-ligne (Vosk, modele francais embarque)
+            comprend. But : verifier que ca fonctionne sur votre telephone avant
+            de construire les commandes et la saisie a la voix.
 
             Telechargez le fichier **mes-abeilles.apk** ci-dessous sur votre
             telephone Android, puis ouvrez-le pour l'installer. Android dira
             "application inconnue" : c'est normal pour une app de test hors
             Play Store, il faut autoriser l'installation.
 
-            Vos donnees restent sur l'appareil. La carte et la meteo ont besoin
-            d'Internet ; le reste fonctionne hors connexion.
+            Vos donnees restent sur l'appareil. L'audio du mode vocal reste
+            local (rien n'est envoye sur Internet). La carte et la meteo ont
+            besoin d'Internet ; le reste fonctionne hors connexion.
           files: dist/mes-abeilles.apk
