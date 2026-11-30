@@ -50,5 +50,30 @@ export default () => executerSuite('Coordonnées GPS des ruches', async ({ page,
     rapport.verifier(note.padEnd(20), r === null, r === 'EXCEPTION' ? 'a levé une exception' : 'null');
   }
 
+  rapport.section('Localiser une ruche plus tard, depuis sa fiche');
+  rapport.verifier('localiserRuche existe',
+    await page.evaluate(() => typeof localiserRuche === 'function'));
+
+  const htmlVide = await page.evaluate(() => renderHiveGpsSummary({ code:'RUCHE-001', name:'Test' }));
+  rapport.verifier('carte sans position : bouton « Me localiser ici »',
+    /localiserRuche\('RUCHE-001'\)/.test(htmlVide) && /Me localiser ici/.test(htmlVide),
+    htmlVide.replace(/\s+/g,' ').slice(0, 90));
+
+  const htmlRempli = await page.evaluate(() => renderHiveGpsSummary({ code:'RUCHE-002', gps:'48.8566, 2.3522' }));
+  rapport.verifier('carte avec position : bouton « Mettre à jour »',
+    /localiserRuche\('RUCHE-002'\)/.test(htmlRempli) && /Mettre à jour/.test(htmlRempli));
+
+  const enregistre = await page.evaluate(() => {
+    const h = { code:'RUCHE-TEST-GPS', gps:'' };
+    state.hives.push(h);
+    state.currentHive = { code:'autre-ruche' }; // fiche non affichée -> pas de re-render DOM
+    navigator.geolocation.getCurrentPosition = (ok) => ok({ coords:{ latitude:45.5, longitude:1.25 } });
+    localiserRuche('RUCHE-TEST-GPS');
+    const t = state.hives.find(x => x.code === 'RUCHE-TEST-GPS');
+    return t ? t.gps : null;
+  });
+  rapport.verifier('la position récupérée est enregistrée sur la ruche',
+    enregistre === '45.500000, 1.250000', String(enregistre));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

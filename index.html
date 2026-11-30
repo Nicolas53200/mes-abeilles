@@ -7822,7 +7822,10 @@ function renderHiveGpsSummary(h){
     return `
       <div class="gps-empty-card">
         <strong>📍 Localisation</strong><br>
-        Aucune position GPS enregistrée pour cette ruche. Tu peux la renseigner lors de la création ou via le bouton GPS si disponible.
+        Aucune position GPS enregistrée pour cette ruche. Tu peux la localiser maintenant, directement depuis le rucher.
+        <div class="gps-summary-actions" style="margin-top:10px">
+          <button class="gps-map-btn" onclick="localiserRuche('${escapeJsAttr(h.code)}')">📍 Me localiser ici</button>
+        </div>
       </div>
     `;
   }
@@ -7841,6 +7844,7 @@ function renderHiveGpsSummary(h){
       <div class="gps-summary-actions">
         <button class="gps-map-btn" onclick="openHiveMap('${lat}','${lon}')">🗺️ Ouvrir la carte</button>
         <button class="gps-copy-btn" onclick="copyHiveGps('${lat}','${lon}')">📋 Copier</button>
+        <button class="gps-copy-btn" onclick="localiserRuche('${escapeJsAttr(h.code)}')">📍 Mettre à jour</button>
       </div>
     </div>
   `;
@@ -7968,6 +7972,40 @@ function updateMapLink(targetPrefix){
     link.textContent = "📍 Ouvrir dans la carte";
     link.style.display = "inline-flex";
   }
+}
+
+/* Localiser une ruche DÉJÀ créée, depuis sa fiche : enregistre la position
+   GPS sur la ruche puis rafraîchit la fiche. Permet de géolocaliser plus tard
+   une ruche qu'on n'avait pas localisée à la création. */
+function localiserRuche(code){
+  const h = trouverRucheParCode(code) || state.currentHive;
+  if(!h) return;
+  if(!navigator.geolocation){
+    alert("La géolocalisation n'est pas disponible sur ce navigateur.");
+    return;
+  }
+  showToast("📍 Localisation en cours…");
+  navigator.geolocation.getCurrentPosition(
+    function(pos){
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      h.gps = lat + ", " + lng;
+      saveState();
+      // Rafraîchir la fiche si elle est affichée pour cette ruche.
+      if(state.currentHive && state.currentHive.code === h.code){
+        const cont = document.getElementById("content");
+        if(cont){
+          cont.innerHTML = hiveDetail(h.code);
+          drawAllQr(h.code);
+        }
+      }
+      showToast("✓ Position enregistrée");
+    },
+    function(){
+      alert("Impossible de récupérer la position. Vérifie l'autorisation GPS (navigateur ou application).");
+    },
+    {enableHighAccuracy:true, timeout:10000, maximumAge:0}
+  );
 }
 
 function createHiveDemo(){
