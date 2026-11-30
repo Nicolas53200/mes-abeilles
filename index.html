@@ -9424,9 +9424,24 @@ window.addEventListener("appinstalled", () => {
   showToast("✓ Application installée");
 });
 
+/* Dans l'appli native (emballage Capacitor), Mes Abeilles tourne DÉJÀ comme
+   une application installée : inutile de proposer de « l'installer ». On
+   détecte le contexte natif via le pont Capacitor. En navigateur web,
+   window.Capacitor n'existe pas → cette fonction renvoie false et rien ne
+   change pour les utilisateurs web. */
+function estAppNative(){
+  try{
+    var C = window.Capacitor;
+    if(!C) return false;
+    if(typeof C.isNativePlatform === "function") return C.isNativePlatform();
+    if(C.platform) return C.platform !== "web";
+    return !!C.isNative;
+  }catch(e){ return false; }
+}
 function appDejaInstallee(){
   try{
-    return window.matchMedia("(display-mode: standalone)").matches
+    return estAppNative()
+        || window.matchMedia("(display-mode: standalone)").matches
         || window.navigator.standalone === true;
   }catch(e){ return false; }
 }

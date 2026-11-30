@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fond de l'icone adaptative : miel plein (remplit tout le carre). Remplace
+     le #FFFFFF genere par defaut par @capacitor/assets. -->
+<resources>
+    <color name="ic_launcher_background">#FBE0A6</color>
+</resources>

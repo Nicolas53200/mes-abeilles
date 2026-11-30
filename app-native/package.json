@@ -13,7 +13,8 @@
     "@capacitor/android": "6.1.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "6.1.2"
+    "@capacitor/cli": "6.1.2",
+    "@capacitor/assets": "4.0.0"
   },
   "comment_isolation": "Projet SÉPARÉ. Il ne modifie jamais les fichiers de Mes Abeilles : build-web.sh COPIE index.html, sw.js, manifest.json et les icônes depuis la racine du dépôt vers www/ au moment du build. Supprimer ce dossier n'a aucun effet sur Mes Abeilles.",
   "comment_vocal": "Aucune dépendance vocale ici (ni Vosk, ni micro). Le Mode Vocal est l'étape 2, derrière un interrupteur."

@@ -69,20 +69,38 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Autoriser la camera (scan des QR codes)
+      - name: Autoriser la camera (QR codes) et le GPS (localisation des ruches)
         working-directory: app-native
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          # Mes Abeilles scanne les QR codes via la camera (getUserMedia).
-          # Dans une app native, la permission CAMERA doit etre declaree dans
-          # le manifeste, sinon Android bloque la camera. On l'ajoute juste
-          # avant la fermeture </manifest> (place valide, toujours presente).
+          # Mes Abeilles utilise la camera (scan QR via getUserMedia) et le GPS
+          # (navigator.geolocation pour localiser une ruche). Dans une app native,
+          # ces permissions doivent etre declarees dans le manifeste, sinon
+          # Android les bloque. On les ajoute juste avant la fermeture </manifest>.
           if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
             sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' "$MANIFEST"
           fi
-          grep -q "android.permission.CAMERA" "$MANIFEST" || { echo "ERREUR: permission CAMERA non ajoutee au manifeste"; exit 1; }
-          echo "----- AndroidManifest.xml (apres ajout camera) -----"
+          if ! grep -q "android.permission.ACCESS_FINE_LOCATION" "$MANIFEST"; then
+            sed -i 's#</manifest>#    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n</manifest>#' "$MANIFEST"
+          fi
+          grep -q "android.permission.CAMERA" "$MANIFEST" || { echo "ERREUR: permission CAMERA manquante"; exit 1; }
+          grep -q "android.permission.ACCESS_FINE_LOCATION" "$MANIFEST" || { echo "ERREUR: permission LOCALISATION manquante"; exit 1; }
+          echo "----- AndroidManifest.xml (apres ajout camera + GPS) -----"
           cat "$MANIFEST"
+
+      - name: Icone Mes Abeilles (logo detoure, fond miel)
+        working-directory: app-native
+        run: |
+          # Genere toutes les densites d'icones a partir de assets/
+          # (icon-only, icon-foreground, icon-background). @capacitor/assets est
+          # fige en devDependency (4.0.0), installe par "npm install".
+          npx @capacitor/assets generate --android
+          # On remplace le fond adaptatif par une couleur miel PLEINE (sinon le
+          # reglage par defaut laisse un halo transparent sur les bords).
+          cp -r icon-overrides/. android/app/src/main/res/
+          echo "----- icone adaptative (apres correction) -----"
+          cat android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cat android/app/src/main/res/values/ic_launcher_background.xml
 
       - name: Compiler l'APK (version de test / debug)
         working-directory: app-native/android
