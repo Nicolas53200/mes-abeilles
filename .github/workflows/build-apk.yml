@@ -69,6 +69,21 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Autoriser la camera (scan des QR codes)
+        working-directory: app-native
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          # Mes Abeilles scanne les QR codes via la camera (getUserMedia).
+          # Dans une app native, la permission CAMERA doit etre declaree dans
+          # le manifeste, sinon Android bloque la camera. On l'ajoute juste
+          # avant la fermeture </manifest> (place valide, toujours presente).
+          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
+            sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' "$MANIFEST"
+          fi
+          grep -q "android.permission.CAMERA" "$MANIFEST" || { echo "ERREUR: permission CAMERA non ajoutee au manifeste"; exit 1; }
+          echo "----- AndroidManifest.xml (apres ajout camera) -----"
+          cat "$MANIFEST"
+
       - name: Compiler l'APK (version de test / debug)
         working-directory: app-native/android
         run: |
