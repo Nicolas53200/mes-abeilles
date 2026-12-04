@@ -7843,6 +7843,40 @@ function ajouterNoteVocale(code, texte){
   return true;
 }
 
+/* Remplissage automatique de la visite depuis la dictée (étape C2, appelé par
+   l'addon vocal). Crée OU complète une "visite vocale" du jour : n'applique que
+   les cases reconnues, recalcule le score, et ne touche jamais une visite
+   saisie à la main. Renvoie la liste des cases remplies. */
+function majVisiteVocale(code, champs){
+  const h = typeof trouverRucheParCode === "function" ? trouverRucheParCode(code) : null;
+  if(!h || !champs) return [];
+  if(typeof ensureHiveArrays === "function") ensureHiveArrays(h);
+  if(!Array.isArray(h.visites)) h.visites = [];
+  const jour = (typeof todayISO === "function") ? todayISO() : new Date().toISOString().slice(0,10);
+  let v = h.visites.find(x => x && x.vocale && x.date === jour);
+  if(!v){
+    v = { id:"visit_"+Date.now(), date:jour, title:"Visite vocale", vocale:true,
+      reine:"Oui", reineVue:"Non", ponte:"Normale", couvain:"Normal", cellules:"Non",
+      force:"Forte", reserves:"Bonnes", pollen:"Normal", varroa:"Non contrôlé", frelons:"Non",
+      followupDays: (h.visitReminderDays || null), notes:"" };
+    h.visites.unshift(v);
+  }
+  const applique = [];
+  Object.keys(champs).forEach(k => {
+    if(champs[k] != null && champs[k] !== ""){ v[k] = champs[k]; applique.push(k); }
+  });
+  try{
+    if(typeof calculateVisitScore === "function"){
+      const sr = calculateVisitScore(v);
+      v.score = sr.score; v.scoreStatus = sr.status.label; v.scoreIcon = sr.status.icon; v.scoreDetails = sr.parts;
+      if(typeof updateHiveStatusFromScore === "function") updateHiveStatusFromScore(h, sr);
+    }
+  }catch(e){}
+  h.date = (typeof formatDateFr === "function") ? formatDateFr(v.date) : v.date;
+  saveState();
+  return applique;
+}
+
 /* Bloc-notes vocal : trace horodatée de ce que l'apiculteur a dicté sur la
    ruche (mode vocal de l'app native). Vide (donc invisible) tant qu'aucune
    note n'a été enregistrée — n'affecte pas la version web. */

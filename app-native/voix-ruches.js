@@ -137,12 +137,112 @@
     return { intent: "INCONNU", texte: n };
   }
 
+  // --- Lecture d'une visite à partir de la dictée (étape C2) ---
+  // Tolérant aux fautes de transcription (ex. « couvain » entendu « cousin »).
+  // Ne renvoie QUE les cases reconnues, avec les valeurs EXACTES des menus.
+  function analyserVisite(texte) {
+    var n = normaliser(texte);
+    var out = {};
+    var a = function (re) { return re.test(n); };
+    var present = function (re) { return re.test(n); };
+
+    // Reine (présence) et Reine vue
+    var reineLa = /\breine\b/.test(n);
+    var absente = a(/(pas de reine|absence de reine|reine absente|orpheline)/);
+    if (absente) out.reine = "Non";
+    if (reineLa) {
+      var vuNeg = a(/(pas vu|pas vue|pas apercu|pas apercue|non vue|non vu|pas trouve|pas trouvee|pas pu voir|jamais vu)/);
+      // on tolère des mots intercalés : « reine est vue », « j'ai vu la reine »…
+      var vuPos = a(/reine[a-z ]{0,12}(vue|vu|apercue|apercu|trouvee|trouve)/) || a(/(vu|vue|apercu|apercue|trouve|trouvee)[a-z ]{0,12}reine/);
+      if (vuNeg) out.reineVue = "Non";
+      else if (vuPos) { out.reineVue = "Oui"; if (!absente) out.reine = "Oui"; }
+      if (!absente && a(/reine[a-z ]{0,12}(marquee|presente)/)) out.reine = "Oui";
+    }
+
+    // Ponte
+    if (present(/\b(ponte|pond|oeufs)\b/)) {
+      if (a(/(pas de ponte|aucune ponte|ponte absente|absence de ponte|ne pond pas|pas d oeufs)/)) out.ponte = "Absente";
+      else if (a(/(faible ponte|ponte faible|peu de ponte|petite ponte|ponte reduite|ponte en baisse)/)) out.ponte = "Faible";
+      else if (a(/(ponte a verifier|a verifier)/)) out.ponte = "À vérifier";
+      else if (a(/(bonne ponte|belle ponte|ponte normale|ponte reguliere|bien pondu|beaucoup d oeufs|grosse ponte|ponte)/)) out.ponte = "Normale";
+    }
+
+    // Couvain (tolère « cousin », « couvin »)
+    if (present(/\b(couvain|cousin|couvin)\b/)) {
+      if (a(/(pas de (couvain|cousin|couvin)|(couvain|cousin|couvin) absent|absence de (couvain|cousin|couvin))/)) out.couvain = "Absent";
+      else if (a(/(beaucoup de (couvain|cousin|couvin)|(couvain|cousin|couvin) abondant|abondant)/)) out.couvain = "Abondant";
+      else if (a(/(peu de (couvain|cousin|couvin)|(couvain|cousin|couvin) faible|faible (couvain|cousin|couvin))/)) out.couvain = "Faible";
+      else out.couvain = "Normal";
+    }
+
+    // Cellules royales
+    if (a(/(cellule royale|cellules royales|cellule de reine|cellules de reine|cellule royale)/)) {
+      out.cellules = a(/(a surveiller|surveiller)/) ? "À surveiller" : "Oui";
+    }
+
+    // Population / force
+    if (present(/\b(population|colonie|force|abeilles|essaim)\b/)) {
+      if (a(/(forte|belle|nombreuse|populeuse|beaucoup d abeilles|pleine d abeilles)/)) out.force = "Forte";
+      else if (a(/(moyenne|correcte|moyen|normale)/)) out.force = "Moyenne";
+      else if (a(/(faible|petite|peu d abeilles|faiblarde|clairsemee|clairseme)/)) out.force = "Faible";
+    }
+
+    // Réserves de miel
+    if (present(/\b(reserve|reserves|miel|provisions)\b/)) {
+      if (a(/(pas de reserve|peu de reserve|faible reserve|reserves faibles|faibles reserves|peu de miel|pas beaucoup de miel|pas de miel|manque de miel)/)) out.reserves = "Faibles";
+      else if (a(/(reserves moyennes|moyennes reserves|reserve moyenne|moyen)/)) out.reserves = "Moyennes";
+      else if (a(/(bonnes reserves|reserves bonnes|beaucoup de miel|bien de miel|reserves correctes|plein de miel|bonne reserve|pleine de miel)/)) out.reserves = "Bonnes";
+    }
+
+    // Pollen
+    if (present(/\bpollen\b/)) {
+      if (a(/(pas de pollen|peu de pollen|faible pollen|pollen faible)/)) out.pollen = "Faible";
+      else if (a(/(beaucoup de pollen|pollen abondant|abondant)/)) out.pollen = "Abondant";
+      else out.pollen = "Normal";
+    }
+
+    // Varroa
+    if (present(/\b(varroa|varroas|varoa)\b/)) {
+      if (a(/(traitement|traiter)/)) out.varroa = "Traitement à prévoir";
+      else if (a(/(beaucoup de varroa|forte|infestation|presence forte|infeste)/)) out.varroa = "Présence forte";
+      else if (a(/(un peu|quelques|faible|presence faible)/)) out.varroa = "Présence faible";
+      else if (a(/(pas de varroa|comptage|propre|rien|ok)/)) out.varroa = "Comptage OK";
+    }
+
+    // Frelons
+    if (present(/\b(frelon|frelons|vespa|asiatique)\b/)) {
+      if (a(/(piege pose)/)) out.frelons = "Piège posé";
+      else if (a(/(piege a poser|poser un piege|mettre un piege)/)) out.frelons = "Piège à poser";
+      else if (a(/(beaucoup|forte pression|nombreux|invasion|pression)/)) out.frelons = "Forte pression";
+      else out.frelons = "Quelques-uns";
+    }
+
+    return out;
+  }
+
+  // Petit correcteur de fautes de transcription fréquentes et spécifiques à
+  // l'apiculture (mots quasi jamais employés autrement dans ce contexte).
+  // Conserve la casse d'origine simple ; ne touche qu'à des mots ciblés.
+  var CORRECTIONS = {
+    "cousin": "couvain", "cousins": "couvain", "couvin": "couvain", "couvint": "couvain",
+    "varroas": "varroa", "varoa": "varroa", "varoas": "varroa",
+    "aces": "acariens"
+  };
+  function corrigerApiculture(texte) {
+    return String(texte == null ? "" : texte).replace(/[A-Za-zàâäéèêëîïôöùûüç]+/g, function (m) {
+      var c = CORRECTIONS[m.toLowerCase()];
+      return c ? c : m;
+    });
+  }
+
   return {
     nombreEnMots: nombreEnMots,
     normaliser: normaliser,
     numeroDeRuche: numeroDeRuche,
     clesRuche: clesRuche,
     construireGrammaire: construireGrammaire,
-    analyser: analyser
+    analyser: analyser,
+    analyserVisite: analyserVisite,
+    corrigerApiculture: corrigerApiculture
   };
 });

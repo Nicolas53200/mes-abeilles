@@ -62,5 +62,29 @@ export default () => executerSuite('Bloc-notes vocal', async ({ page, origine, r
   });
   rapport.verifier('seconde entrée créée', deux === 2, String(deux));
 
+  rapport.section('Remplissage de la visite à la voix (étape C2)');
+  rapport.verifier('majVisiteVocale existe', await page.evaluate(() => typeof majVisiteVocale === 'function'));
+
+  const vis = await page.evaluate(() => {
+    const faits = majVisiteVocale('RUCHE-002', { reineVue: 'Oui', ponte: 'Faible', couvain: 'Abondant' });
+    const h = trouverRucheParCode('RUCHE-002');
+    const v = h.visites.find(x => x.vocale);
+    return { faits, reineVue: v && v.reineVue, ponte: v && v.ponte, couvain: v && v.couvain, aScore: !!(v && v.score !== undefined), vocale: v && v.vocale };
+  });
+  rapport.verifier('une visite vocale est créée', vis.vocale === true);
+  rapport.verifier('cases appliquées (reineVue/ponte/couvain)', vis.reineVue === 'Oui' && vis.ponte === 'Faible' && vis.couvain === 'Abondant', JSON.stringify(vis));
+  rapport.verifier('les cases non dictées gardent une valeur par défaut valide',
+    await page.evaluate(() => { const v = trouverRucheParCode('RUCHE-002').visites.find(x => x.vocale); return v.force === 'Forte' && v.reserves === 'Bonnes'; }));
+  rapport.verifier('un score est calculé', vis.aScore === true);
+  rapport.verifier('cases remplies renvoyées', Array.isArray(vis.faits) && vis.faits.length === 3, JSON.stringify(vis.faits));
+
+  const memeVisite = await page.evaluate(() => {
+    const avant = trouverRucheParCode('RUCHE-002').visites.filter(x => x.vocale).length;
+    majVisiteVocale('RUCHE-002', { force: 'Faible' });
+    const h = trouverRucheParCode('RUCHE-002');
+    return { nb: h.visites.filter(x => x.vocale).length, force: h.visites.find(x => x.vocale).force, avant };
+  });
+  rapport.verifier('la même visite du jour est complétée (pas de doublon)', memeVisite.nb === 1 && memeVisite.force === 'Faible', JSON.stringify(memeVisite));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

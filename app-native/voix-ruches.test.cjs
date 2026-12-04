@@ -65,5 +65,39 @@ t("« annuler » → ANNULER", a("annuler").intent === "ANNULER");
 t("« il fait beau aujourd'hui » → INCONNU", a("il fait beau aujourd'hui").intent === "INCONNU");
 t("texte vide → INCONNU", a("").intent === "INCONNU");
 
+console.log("Lecture d'une visite (étape C2, tolérante aux fautes)");
+function av(txt) { return V.analyserVisite(txt); }
+function champ(txt, cle, val) {
+  var r = av(txt);
+  t("« " + txt + " » → " + cle + "=" + val, r[cle] === val, JSON.stringify(r));
+}
+champ("la reine est vue", "reineVue", "Oui");
+champ("la reine est vue", "reine", "Oui");
+champ("pas vu la reine", "reineVue", "Non");
+champ("ruche orpheline", "reine", "Non");
+champ("belle ponte", "ponte", "Normale");
+champ("ponte faible", "ponte", "Faible");
+champ("pas de ponte", "ponte", "Absente");
+champ("beaucoup de couvain", "couvain", "Abondant");
+champ("beaucoup de cousin", "couvain", "Abondant");         // faute de transcription
+champ("peu de couvain", "couvain", "Faible");
+champ("pas de couvain", "couvain", "Absent");
+champ("colonie forte", "force", "Forte");
+champ("population faible", "force", "Faible");
+champ("bonnes réserves", "reserves", "Bonnes");
+champ("peu de miel", "reserves", "Faibles");
+champ("beaucoup de pollen", "pollen", "Abondant");
+champ("cellules royales à surveiller", "cellules", "À surveiller");
+champ("il faut traiter le varroa", "varroa", "Traitement à prévoir");
+champ("présence de frelons", "frelons", "Quelques-uns");
+
+console.log("  (combinaison et non-confusion)");
+var c1 = av("reine vue, belle ponte, beaucoup de couvain, colonie forte, bonnes réserves");
+t("phrase complète : 5 cases",
+  c1.reineVue === "Oui" && c1.ponte === "Normale" && c1.couvain === "Abondant" && c1.force === "Forte" && c1.reserves === "Bonnes",
+  JSON.stringify(c1));
+t("« ponte faible » ne touche PAS la force", av("ponte faible").force === undefined, JSON.stringify(av("ponte faible")));
+t("« il fait beau » → aucune case", Object.keys(av("il fait beau")).length === 0, JSON.stringify(av("il fait beau")));
+
 console.log("\n" + (ko === 0 ? "✅ " + ok + " contrôles passés." : "❌ " + ko + " échec(s) sur " + (ok + ko)));
 process.exit(ko === 0 ? 0 : 1);

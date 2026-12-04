@@ -210,6 +210,24 @@
     majRuche();
   }
 
+  // Enregistre une observation : corrige les mots d'apiculture, écrit dans le
+  // bloc-notes ET remplit au mieux les cases de la visite (étape C2).
+  function enregistrerObservation(code, texte) {
+    if (!code || !texte) return;
+    var corrige = (VR && VR.corrigerApiculture) ? VR.corrigerApiculture(texte) : texte;
+    noteAjouter(code, corrige);
+    journal("✎ " + corrige);
+    if (VR && VR.analyserVisite && typeof majVisiteVocale === "function") {
+      try {
+        var champs = VR.analyserVisite(texte);
+        if (champs && Object.keys(champs).length) {
+          var faits = majVisiteVocale(code, champs) || [];
+          if (faits.length) journal("📋 visite : " + faits.join(", "));
+        }
+      } catch (e) {}
+    }
+  }
+
   function traiter(texte) {
     if (!texte) return;
     var n = (VR && VR.normaliser) ? VR.normaliser(texte) : String(texte).toLowerCase();
@@ -219,14 +237,14 @@
     switch (r.intent) {
       case "RUCHE":
         ouvrirCible(r.ruche);
-        if (rucheActive) { noteAjouter(rucheActive, texte); journal("✎ " + texte); }
+        if (rucheActive) enregistrerObservation(rucheActive, texte);
         return;
       case "SUIVANTE": rucheSuivante(); return;
       case "PAUSE": terminerRuche(); return;
       case "REPRENDRE": reprendre(); return;
       case "ANNULER": journal("↩️ annuler"); return;
       default:
-        if (rucheActive) { noteAjouter(rucheActive, texte); journal("✎ " + texte); }
+        if (rucheActive) enregistrerObservation(rucheActive, texte);
         else if (/^ruche\b/.test(n)) journal("❓ ruche non reconnue : « " + texte + " » — nommez une ruche existante");
         else journal("… dites d'abord une ruche (ex. « ruche douze »)");
     }
