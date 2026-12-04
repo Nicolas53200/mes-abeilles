@@ -318,6 +318,23 @@
     } catch (e) {}
   }
 
+  // Export natif : le téléchargement <a download> ne marche pas dans une WebView.
+  // On écrit le fichier dans l'app, puis on ouvre le partage Android (l'utilisateur
+  // l'enregistre dans Téléchargements / Drive, ou l'envoie). index.html appelle
+  // cette fonction si elle existe (sinon, en web, il garde le téléchargement).
+  window.enregistrerFichierNatif = function (filename, contenu) {
+    try {
+      var P = window.Capacitor && window.Capacitor.Plugins;
+      var FS = P && P.Filesystem, Share = P && P.Share;
+      if (!FS || !FS.writeFile) { try { alert("Export impossible : module fichiers indisponible."); } catch (x) {} return; }
+      FS.writeFile({ path: filename, data: contenu, directory: "CACHE", encoding: "utf8" })
+        .then(function (res) {
+          if (Share && Share.share) return Share.share({ title: "Export Mes Abeilles", text: "Sauvegarde Mes Abeilles", url: res.uri });
+        })
+        .catch(function (e) { try { alert("Export impossible : " + ((e && e.message) || e)); } catch (x) {} });
+    } catch (e) { try { alert("Export impossible : " + e); } catch (x) {} }
+  };
+
   function init() { construireUI(); brancherRetour(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

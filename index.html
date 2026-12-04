@@ -5374,7 +5374,44 @@ function latestVisitScore(h){
   return calculateVisitScore(fallback);
 }
 
+/* Dernière visite enregistrée (ou null). Sert à afficher des valeurs RÉELLES
+   sur le résumé, au lieu de valeurs figées. */
+function derniereVisite(h){
+  return (h && Array.isArray(h.visites) && h.visites.length) ? h.visites[0] : null;
+}
+/* Résumé de la reine d'après la dernière visite (plus de valeur codée en dur). */
+function reineResume(h){
+  const v = derniereVisite(h);
+  if(!v || !v.reine) return "Non renseignée";
+  if(v.reine === "Non") return "Absente";
+  if(v.reine === "Incertain") return "Incertaine";
+  return v.reineVue === "Oui" ? "Présente · Vue" : "Présente";
+}
+/* Force d'après la dernière visite. */
+function forceResume(h){
+  const v = derniereVisite(h);
+  if(v && v.force) return v.force;
+  return (h && h.type === "ruchette") ? "En développement" : "Non renseignée";
+}
+
 function statusScoreHTML(h){
+  ensureHiveArrays(h);
+  // Pas encore de visite : on n'invente pas un score. On invite à visiter.
+  if(!(h.visites && h.visites.length)){
+    return `
+    <div class="status-score-card" onclick="openScoreModal('${escapeJsAttr(h.code)}')">
+      <div class="status-score-top">
+        <div>
+          <div class="status-score-label">Statut colonie</div>
+          <div class="status-score-value">🕒 À évaluer</div>
+          <div class="mini-help">Pas encore de visite — enregistre une visite</div>
+        </div>
+        <div class="score-info">i</div>
+      </div>
+      <div class="score-bar"><div class="score-bar-fill" style="width:0%"></div></div>
+    </div>
+  `;
+  }
   const s = latestVisitScore(h);
   return `
     <div class="status-score-card" onclick="openScoreModal('${escapeJsAttr(h.code)}')">
@@ -5872,8 +5909,8 @@ function hiveSectionContent(h){
       ${infoBox("Code QR", h.code)}
       ${resumeVisitesRow(h)}
       ${isRuchette ? infoBox("Type", "Ruchette") : infoBox("Miel récolté", h.honey + " kg")}
-      ${infoBox("Reine", "Présente · Marquée")}
-      ${infoBox("Force", h.alerts ? "Faible" : "En développement")}
+      ${infoBox("Reine", reineResume(h))}
+      ${infoBox("Force", forceResume(h))}
       ${isRuchette ? infoBox("Origine", h.origine || "—") : infoBox("🍯 Hausse en place", formatHaussesCount(activeHaussesCount(h)))}
       ${infoBox("🏠 Matériel", materialSummaryText(h))}
     </div>
@@ -6676,6 +6713,15 @@ function exportData(){
   const filename = "mes_abeilles_export_" + new Date().toISOString().slice(0,10) + ".json";
   const blob = new Blob([json], {type:"application/json;charset=utf-8"});
   const file = new File([blob], filename, {type:"application/json"});
+
+  // App native (Capacitor) : le téléchargement <a download> ne fonctionne pas
+  // dans une WebView. On passe par l'enregistrement + partage natif.
+  if(typeof enregistrerFichierNatif === "function"){
+    enregistrerFichierNatif(filename, json);
+    marquerSauvegardeFaite();
+    showToast("✓ Export prêt — choisissez où l'enregistrer");
+    return;
+  }
 
   // Sur mobile, le partage est souvent plus fiable que le téléchargement classique.
   if(navigator.canShare && navigator.canShare({files:[file]}) && navigator.share){
