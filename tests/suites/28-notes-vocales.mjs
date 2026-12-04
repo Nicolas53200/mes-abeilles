@@ -86,5 +86,34 @@ export default () => executerSuite('Bloc-notes vocal', async ({ page, origine, r
   });
   rapport.verifier('la même visite du jour est complétée (pas de doublon)', memeVisite.nb === 1 && memeVisite.force === 'Faible', JSON.stringify(memeVisite));
 
+  rapport.section('Affichage de la visite dictée sur la fiche');
+  rapport.verifier('renderVisiteVocale existe', await page.evaluate(() => typeof renderVisiteVocale === 'function'));
+  rapport.verifier('sans visite vocale → vide',
+    await page.evaluate(() => renderVisiteVocale({ code: 'ZZ', visites: [] }) === ''));
+  const htmlVis = await page.evaluate(() => renderVisiteVocale(trouverRucheParCode('RUCHE-002')));
+  rapport.verifier('affiche le titre et une valeur dictée', /Visite dictée/.test(htmlVis) && /Abondant/.test(htmlVis), htmlVis.slice(0, 60));
+
+  rapport.section('Renommer une ruche');
+  rapport.verifier('renommerRuche existe', await page.evaluate(() => typeof renommerRuche === 'function'));
+  const nouveauNom = await page.evaluate(() => {
+    window.prompt = () => 'Ruche des Tilleuls';
+    renommerRuche('RUCHE-001');
+    return trouverRucheParCode('RUCHE-001').name;
+  });
+  rapport.verifier('le nom est bien changé', nouveauNom === 'Ruche des Tilleuls', nouveauNom);
+  const nomVide = await page.evaluate(() => {
+    window.prompt = () => '   ';
+    window.alert = () => {};
+    renommerRuche('RUCHE-001');
+    return trouverRucheParCode('RUCHE-001').name;
+  });
+  rapport.verifier('un nom vide est refusé (inchangé)', nomVide === 'Ruche des Tilleuls', nomVide);
+  const nomAnnule = await page.evaluate(() => {
+    window.prompt = () => null;
+    renommerRuche('RUCHE-001');
+    return trouverRucheParCode('RUCHE-001').name;
+  });
+  rapport.verifier('annuler ne change rien', nomAnnule === 'Ruche des Tilleuls', nomAnnule);
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

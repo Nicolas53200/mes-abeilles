@@ -36,6 +36,7 @@
   var modeleCharge = false, enEcoute = false, handles = [];
   var rucheActive = null;   // ruche dont on enregistre les notes (ou null)
   var derniereRuche = null; // dernière ruche travaillée (pour « reprendre »)
+  var enPause = false;      // true = prise de notes GELÉE (micro toujours allumé)
 
   function etatHives() {
     try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && Array.isArray(s.hives)) ? s.hives : []; }
@@ -128,12 +129,12 @@
       '<div id="mr-zone"><span id="mr-final"></span> <span id="mr-partiel"></span></div>' +
       '<div id="mr-journal"></div>' +
       '<button class="mr-btn mr-go" id="mr-go">🎙️ Démarrer la dictée</button>' +
-      '<div class="mr-row"><button class="mr-btn mr-sec" id="mr-pause">⏸ Terminer la ruche</button><button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button></div>' +
+      '<div class="mr-row"><button class="mr-btn mr-sec" id="mr-pause">⏸ Pause</button><button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button></div>' +
       '<div class="mr-row"><button class="mr-btn mr-stop" id="mr-stop">⏹ Arrêter</button><button class="mr-btn mr-sec" id="mr-fermer">Fermer</button></div>';
     document.body.appendChild(ov);
 
     document.getElementById("mr-go").addEventListener("click", demarrer);
-    document.getElementById("mr-pause").addEventListener("click", terminerRuche);
+    document.getElementById("mr-pause").addEventListener("click", mettreEnPause);
     document.getElementById("mr-reprendre").addEventListener("click", reprendre);
     document.getElementById("mr-stop").addEventListener("click", arreter);
     document.getElementById("mr-fermer").addEventListener("click", fermer);
@@ -142,6 +143,7 @@
   function statut(t) { var e = document.getElementById("mr-statut"); if (e) e.textContent = t; }
   function majRuche() {
     var e = document.getElementById("mr-ruche"); if (!e) return;
+    if (enPause) { e.textContent = "⏸ EN PAUSE — rien n'est enregistré"; return; }
     if (rucheActive) { var h = hiveParCode(rucheActive); e.textContent = "📝 Notes en cours : " + ((h && h.name) || rucheActive); }
     else e.textContent = "— aucune ruche en cours (nommez-en une) —";
   }
@@ -173,6 +175,7 @@
 
   function ouvrirCible(h) {
     if (!h) return;
+    enPause = false; // nommer une ruche sort de la pause
     var nouvelle = rucheActive !== h.code; // nouvelle entrée datée si on (re)commence une ruche
     rucheActive = h.code; derniereRuche = h.code;
     bip(760);
@@ -187,20 +190,24 @@
     var i = rucheActive ? hs.findIndex(function (h) { return h.code === rucheActive; }) : -1;
     ouvrirCible(hs[(i + 1) % hs.length]);
   }
-  // « terminé / pause / stop »… : on clôt la ruche en cours, l'écoute continue.
-  function terminerRuche() {
+  // « terminé / pause / stop / attends »… : GÈLE la prise de notes. Le micro
+  // reste allumé (pour entendre « reprendre »), mais plus rien n'est enregistré.
+  function mettreEnPause() {
+    if (enPause) return;
     if (rucheActive) derniereRuche = rucheActive;
-    rucheActive = null;
-    bip(330); parler("terminé");
-    statut("⏹ Ruche terminée. Nommez une autre ruche, ou dites « reprendre ».");
-    journal("⏹ ruche terminée");
+    enPause = true;
+    bip(330); parler("pause");
+    statut("⏸ EN PAUSE — plus rien n'est enregistré. Dites « reprendre » ou nommez une ruche.");
+    journal("⏸ pause");
     majRuche();
   }
-  // « reprendre » : on continue la dernière ruche (même entrée).
+  // « reprendre » : on reprend l'enregistrement sur la dernière ruche.
   function reprendre() {
-    if (!derniereRuche) { journal("… dites d'abord une ruche (ex. « ruche douze »)"); return; }
-    var h = hiveParCode(derniereRuche);
-    if (!h) { journal("… ruche précédente introuvable"); return; }
+    enPause = false;
+    var code = rucheActive || derniereRuche;
+    if (!code) { statut("🎙️ Écoute… nommez une ruche."); journal("▶️ reprise"); majRuche(); return; }
+    var h = hiveParCode(code);
+    if (!h) { journal("… ruche précédente introuvable"); majRuche(); return; }
     rucheActive = h.code;
     bip(550);
     ouvrirRuche(h.code);
@@ -234,13 +241,22 @@
     if (estEcho(n)) { setPartiel(""); return; } // l'app s'entend elle-même : on ignore
     setFinal(texte); setPartiel("");
     var r = VR ? VR.analyser(texte, etatHives()) : { intent: "INCONNU", texte: n };
+    // EN PAUSE : rien n'est enregistré. Seuls « reprendre » ou nommer une ruche
+    // (ou « suivante ») relancent. Tout le reste est ignoré.
+    if (enPause) {
+      if (r.intent === "REPRENDRE") { reprendre(); return; }
+      if (r.intent === "RUCHE") { ouvrirCible(r.ruche); if (rucheActive) enregistrerObservation(rucheActive, texte); return; }
+      if (r.intent === "SUIVANTE") { rucheSuivante(); return; }
+      journal("⏸ en pause (ignoré : « " + r.texte + " »)");
+      return;
+    }
     switch (r.intent) {
       case "RUCHE":
         ouvrirCible(r.ruche);
         if (rucheActive) enregistrerObservation(rucheActive, texte);
         return;
       case "SUIVANTE": rucheSuivante(); return;
-      case "PAUSE": terminerRuche(); return;
+      case "PAUSE": mettreEnPause(); return;
       case "REPRENDRE": reprendre(); return;
       case "ANNULER": journal("↩️ annuler"); return;
       default:
@@ -267,7 +283,7 @@
     var V = pluginVosk(); if (!V) { statut("⚠️ Module vocal indisponible."); return; }
     if (enEcoute) return;
     try {
-      setFinal(""); setPartiel(""); rucheActive = null; echos = [];
+      setFinal(""); setPartiel(""); rucheActive = null; enPause = false; echos = [];
       if (!modeleCharge) { statut("⏳ Chargement du modèle français…"); await V.loadModel({ modelName: MODELE }); modeleCharge = true; }
       await poserEcouteurs(V);
       statut("🎙️ Écoute… nommez une ruche puis dictez. (Micro allumé jusqu'à « Arrêter ».)");
@@ -283,9 +299,26 @@
     try { await V.stop(); } catch (e) {}
     await retirerEcouteurs();
     statut("⏹ Arrêté. (Vos notes sont enregistrées sur les fiches.)");
-    enEcoute = false; rucheActive = null; majFab(); majRuche();
+    enEcoute = false; rucheActive = null; enPause = false; majFab(); majRuche();
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", construireUI);
-  else construireUI();
+  // Geste/bouton RETOUR d'Android : revenir dans l'app au lieu de la quitter.
+  // 1) ferme l'écran vocal s'il est ouvert ; 2) sinon remonte d'un niveau via
+  // retourInterne() (fonction de Mes Abeilles) ; 3) à l'accueil seulement, quitte.
+  function brancherRetour() {
+    try {
+      var App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (!App || !App.addListener) return;
+      App.addListener("backButton", function () {
+        var ov = document.getElementById("mr-overlay");
+        if (ov && ov.classList.contains("ouvert")) { ov.classList.remove("ouvert"); return; }
+        try { if (typeof retourInterne === "function" && retourInterne()) return; } catch (e) {}
+        try { App.exitApp(); } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
+  function init() { construireUI(); brancherRetour(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();

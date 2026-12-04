@@ -5866,6 +5866,7 @@ function hiveSectionContent(h){
     </div>
     <div class="detail-sub">${escapeHtml(apiaryNameForHive(h) || "Sans rucher")} · ${escapeHtml(h.code)}</div>
     <button class="assist-btn secondary" style="margin:0 0 14px" onclick="changeHiveApiary('${escapeJsAttr(h.code)}')">📍 Choisir / changer le rucher</button>
+    <button class="assist-btn secondary" style="margin:0 0 14px" onclick="renommerRuche('${escapeJsAttr(h.code)}')">✏️ Renommer la ruche</button>
     <div class="info-grid">
       ${statusScoreHTML(h)}
       ${infoBox("Code QR", h.code)}
@@ -5886,6 +5887,8 @@ function hiveSectionContent(h){
     ` : ''}
 
     ${renderHiveGpsSummary(h)}
+
+    ${renderVisiteVocale(h)}
 
     ${renderNotesVocales(h)}
 
@@ -7892,6 +7895,40 @@ function renderNotesVocales(h){
       + '<div style="margin-top:2px">' + (txt || '<em style="color:#94a3b8">(aucune parole enregistrée)</em>') + '</div></div>';
   }).join("");
   return '<div class="gps-summary-card" style="margin-top:14px"><div class="gps-summary-title">📝 Notes vocales</div>' + items + '</div>';
+}
+
+/* Renommer une ruche après création (le code/QR ne change pas, seul le nom). */
+function renommerRuche(code){
+  const h = typeof trouverRucheParCode === "function" ? trouverRucheParCode(code) : null;
+  if(!h) return;
+  const saisi = prompt("Nouveau nom de la ruche :", h.name || "");
+  if(saisi === null) return;
+  const propre = String(saisi).trim();
+  if(!propre){ alert("Le nom ne peut pas être vide."); return; }
+  h.name = propre;
+  saveState();
+  if(state.currentHive && state.currentHive.code === code){
+    const cont = document.getElementById("content");
+    if(cont){ cont.innerHTML = hiveDetail(code); drawAllQr(code); }
+  }
+  if(typeof showToast === "function") showToast("✓ Ruche renommée");
+}
+
+/* Résumé de la "visite dictée" du jour (étape C2) : montre, sur la fiche, les
+   cases remplies à la voix. Vide (invisible) tant qu'aucune visite vocale du
+   jour n'existe — aucun impact sur la version web. */
+function renderVisiteVocale(h){
+  const jour = (typeof todayISO === "function") ? todayISO() : "";
+  const v = (h && Array.isArray(h.visites)) ? h.visites.find(x => x && x.vocale && x.date === jour) : null;
+  if(!v) return "";
+  const l = (k, val) => '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)"><span style="color:#64748b">' + k + '</span><strong>' + escapeHtml(String(val || "—")) + '</strong></div>';
+  const corps = [
+    l("Reine", v.reine), l("Reine vue", v.reineVue), l("Ponte", v.ponte), l("Couvain", v.couvain),
+    l("Cellules royales", v.cellules), l("Force", v.force), l("Réserves", v.reserves),
+    l("Pollen", v.pollen), l("Varroa", v.varroa), l("Frelons", v.frelons)
+  ].join("");
+  return '<div class="gps-summary-card" style="margin-top:14px"><div class="gps-summary-title">📋 Visite dictée (aujourd\'hui)</div>' + corps
+    + '<div style="font-size:12px;color:#64748b;margin-top:6px">Remplie à la voix. Vérifiez/ajustez dans l\'onglet « Visites ».</div></div>';
 }
 
 function renderHiveGpsSummary(h){
