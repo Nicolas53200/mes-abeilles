@@ -62,6 +62,10 @@ jobs:
         working-directory: app-native
         run: npm install
 
+      - name: Tests de la logique des commandes vocales
+        working-directory: app-native
+        run: node voix-ruches.test.cjs
+
       - name: Copier les fichiers web + generer le projet Android
         working-directory: app-native
         run: |
