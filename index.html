@@ -5887,6 +5887,8 @@ function hiveSectionContent(h){
 
     ${renderHiveGpsSummary(h)}
 
+    ${renderNotesVocales(h)}
+
     ${renderResumeNextVisit(h)}
 
         <div class="danger-zone">
@@ -7814,6 +7816,48 @@ function renderNextVisitCard(h){
 
 function addNextVisitToCalendar(code){
   return mbAddNextVisitCalendar(code);
+}
+
+/* --- Écriture du bloc-notes vocal (appelé par l'addon vocal natif) --- */
+function horodatageLocalNote(){
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+// Démarre une nouvelle entrée datée sur la ruche (à l'ouverture vocale).
+function demarrerNoteVocale(code){
+  const h = typeof trouverRucheParCode === "function" ? trouverRucheParCode(code) : null;
+  if(!h) return false;
+  if(!Array.isArray(h.notesVocales)) h.notesVocales = [];
+  h.notesVocales.push({ date: horodatageLocalNote(), texte: "" });
+  saveState();
+  return true;
+}
+// Ajoute du texte dicté à la dernière entrée (en crée une si besoin).
+function ajouterNoteVocale(code, texte){
+  const h = typeof trouverRucheParCode === "function" ? trouverRucheParCode(code) : null;
+  if(!h || !texte) return false;
+  if(!Array.isArray(h.notesVocales) || !h.notesVocales.length) h.notesVocales = [{ date: horodatageLocalNote(), texte: "" }];
+  const s = h.notesVocales[h.notesVocales.length - 1];
+  s.texte = (s.texte ? s.texte + " " : "") + String(texte).trim();
+  saveState();
+  return true;
+}
+
+/* Bloc-notes vocal : trace horodatée de ce que l'apiculteur a dicté sur la
+   ruche (mode vocal de l'app native). Vide (donc invisible) tant qu'aucune
+   note n'a été enregistrée — n'affecte pas la version web. */
+function renderNotesVocales(h){
+  const notes = (h && Array.isArray(h.notesVocales)) ? h.notesVocales : [];
+  if(!notes.length) return "";
+  const items = notes.slice().reverse().map(s => {
+    const jour = s && s.date ? formatDateFr(String(s.date).slice(0,10)) : "";
+    const heure = (s && s.date && String(s.date).length >= 16) ? String(s.date).slice(11,16) : "";
+    const txt = escapeHtml((s && s.texte) || "").trim();
+    return '<div style="margin-top:8px;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:10px">'
+      + '<div style="font-size:12px;color:#64748b;font-weight:700">🎙️ ' + jour + (heure ? ' · ' + heure : '') + '</div>'
+      + '<div style="margin-top:2px">' + (txt || '<em style="color:#94a3b8">(aucune parole enregistrée)</em>') + '</div></div>';
+  }).join("");
+  return '<div class="gps-summary-card" style="margin-top:14px"><div class="gps-summary-title">📝 Notes vocales</div>' + items + '</div>';
 }
 
 function renderHiveGpsSummary(h){

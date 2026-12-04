@@ -1,15 +1,18 @@
-/* Mes Abeilles — Mode Rucher · vocal (étapes A + B)
+/* Mes Abeilles — Mode Rucher · vocal (étapes A + B + C1)
  *
  * Addon NATIF UNIQUEMENT (injecté dans la COPIE www/index.html au build, jamais
- * dans le site web). Il n'ajoute qu'un bouton flottant + un écran superposé :
- * il ne modifie RIEN de Mes Abeilles.
+ * dans le site web). Bouton flottant + écran superposé ; ne modifie rien de
+ * Mes Abeilles.
  *
- *  - Étape A : « test libre » — affiche en direct ce que Vosk entend.
- *  - Étape B : « commandes » — grammaire restreinte construite à partir de vos
- *    ruches ; on parle naturellement (« commence la ruche douze », « passe à la
- *    ruche du chêne », « pause », « reprendre », « terminer »…) et l'app ouvre
- *    la ruche nommée / met en pause / arrête. La logique est dans voix-ruches.js
- *    (testée à part).
+ *  - Dictée libre : on parle naturellement, tout ce qui est dit est enregistré
+ *    dans le BLOC-NOTES de la ruche active (trace horodatée, relisable chez soi).
+ *  - Commandes détectées dans la parole : « ruche douze » / « commence la ruche
+ *    du chêne » ouvre la fiche ; « ruche suivante » ; « pause » / « reprendre ».
+ *  - SÉCURITÉ : le micro ne se coupe JAMAIS tout seul. « terminer » ne fait que
+ *    clore la prise de notes de la ruche ; seul le bouton « Arrêter » stoppe.
+ *
+ * La logique d'interprétation est dans voix-ruches.js (testée à part). L'écriture
+ * du bloc-notes passe par demarrerNoteVocale/ajouterNoteVocale (dans index.html).
  */
 (function () {
   "use strict";
@@ -24,30 +27,31 @@
   }
   if (!estNatif()) return;
 
-  var VR = window.VoixRuches || null; // logique des commandes (étape B)
+  var VR = window.VoixRuches || null;
   var MODELE = "vosk-model-small-fr-0.22";
-  var modeleCharge = false;
-  var enEcoute = false;
-  var modeCommandes = false;
-  var handles = [];
+  var modeleCharge = false, enEcoute = false, notesPause = false, handles = [];
+  var rucheActive = null; // code de la ruche dont on prend les notes
 
-  // ---- accès à Mes Abeilles (globales de index.html) ----
+  // ---- accès aux globales de Mes Abeilles ----
   function etatHives() {
-    try {
-      var s = (typeof state !== "undefined") ? state : (window.state || null);
-      return (s && Array.isArray(s.hives)) ? s.hives : [];
-    } catch (e) { return []; }
+    try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && Array.isArray(s.hives)) ? s.hives : []; }
+    catch (e) { return []; }
   }
-  function etatCourante() {
-    try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && s.currentHive) || null; }
+  function rucheCible() {
+    if (rucheActive) return rucheActive;
+    try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && s.currentHive && s.currentHive.code) || null; }
     catch (e) { return null; }
   }
   function ouvrirRuche(code) {
-    try { if (typeof openHive === "function") { openHive(code); return true; } } catch (e) {}
+    try {
+      if (typeof openHive === "function") { openHive(code); if (typeof setHiveSection === "function") setHiveSection("resume"); return true; }
+    } catch (e) {}
     return false;
   }
+  function noteDemarrer(code) { try { if (typeof demarrerNoteVocale === "function") demarrerNoteVocale(code); } catch (e) {} }
+  function noteAjouter(code, texte) { try { if (typeof ajouterNoteVocale === "function") ajouterNoteVocale(code, texte); } catch (e) {} }
 
-  // ---- petit bip de confirmation (Web Audio, aucun fichier réseau) ----
+  // ---- bip de confirmation (Web Audio) ----
   var actx = null;
   function bip(freq) {
     try {
@@ -60,7 +64,6 @@
     } catch (e) {}
   }
 
-  // ---------- styles ----------
   var css = [
     "#mr-fab{position:fixed;right:16px;bottom:96px;z-index:99998;width:60px;height:60px;border-radius:50%;border:0;",
     "background:linear-gradient(135deg,#ff7a18,#ffd24a);color:#130d04;font-size:26px;box-shadow:0 6px 18px rgba(0,0,0,.3)}",
@@ -68,54 +71,44 @@
     "@keyframes mrpulse{0%{box-shadow:0 0 0 0 rgba(255,122,24,.6)}70%{box-shadow:0 0 0 16px rgba(255,122,24,0)}100%{box-shadow:0 0 0 0 rgba(255,122,24,0)}}",
     "#mr-overlay{position:fixed;inset:0;z-index:99999;background:#0f1b2d;color:#fff;display:none;flex-direction:column;padding:16px;box-sizing:border-box;font-family:inherit}",
     "#mr-overlay.ouvert{display:flex}",
-    "#mr-overlay h2{margin:2px 0;font-size:19px}",
-    "#mr-sub{color:#cbd5e1;font-size:12px;margin-bottom:8px}",
+    "#mr-overlay h2{margin:2px 0;font-size:19px}#mr-sub{color:#cbd5e1;font-size:12px;margin-bottom:8px}",
     "#mr-statut{font-weight:700;margin:4px 0;min-height:22px}",
-    "#mr-zone{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;font-size:18px;line-height:1.4;min-height:60px}",
+    "#mr-zone{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;font-size:18px;line-height:1.4;min-height:54px}",
     "#mr-partiel{color:#9fb3c8;font-style:italic}#mr-final{color:#fff;font-weight:600}",
-    "#mr-journal{flex:1;overflow:auto;margin-top:10px;background:rgba(0,0,0,.2);border-radius:12px;padding:10px;font-size:14px}",
+    "#mr-ruche{color:#ffd24a;font-weight:800;margin:6px 0;min-height:20px}",
+    "#mr-journal{flex:1;overflow:auto;margin-top:8px;background:rgba(0,0,0,.2);border-radius:12px;padding:10px;font-size:14px}",
     ".mr-ligne{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.06)}",
     ".mr-btn{border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;margin-top:8px}",
-    ".mr-cmd{background:linear-gradient(135deg,#ff7a18,#ffd24a);color:#130d04}",
-    ".mr-libre{background:#1e3a5f;color:#dbeafe}",
+    ".mr-go{background:linear-gradient(135deg,#ff7a18,#ffd24a);color:#130d04}",
     ".mr-stop{background:#ef4444;color:#fff}.mr-sec{background:transparent;color:#cbd5e1;border:1px solid #334155}",
     ".mr-row{display:flex;gap:8px}.mr-row .mr-btn{flex:1}"
   ].join("");
 
   function injecterStyle() {
     if (document.getElementById("mr-style")) return;
-    var s = document.createElement("style"); s.id = "mr-style"; s.textContent = css;
-    document.head.appendChild(s);
+    var s = document.createElement("style"); s.id = "mr-style"; s.textContent = css; document.head.appendChild(s);
   }
 
   function construireUI() {
     injecterStyle();
     var fab = document.createElement("button");
     fab.id = "mr-fab"; fab.textContent = "🎙️"; fab.setAttribute("aria-label", "Mode Rucher vocal");
-    fab.addEventListener("click", ouvrir);
-    document.body.appendChild(fab);
+    fab.addEventListener("click", ouvrir); document.body.appendChild(fab);
 
     var ov = document.createElement("div"); ov.id = "mr-overlay";
     ov.innerHTML =
       '<h2>🎙️ Mode Rucher</h2>' +
-      '<div id="mr-sub">Parlez naturellement : « commence la ruche douze », « passe à la ruche du chêne », « pause », « reprendre », « terminer ».</div>' +
+      '<div id="mr-sub">Dites une ruche (« ruche douze »), puis vos observations. Tout est enregistré dans la fiche. Le micro ne s\'arrête qu\'avec le bouton « Arrêter ».</div>' +
       '<div id="mr-statut">Prêt.</div>' +
+      '<div id="mr-ruche"></div>' +
       '<div id="mr-zone"><span id="mr-final"></span> <span id="mr-partiel"></span></div>' +
       '<div id="mr-journal"></div>' +
-      '<button class="mr-btn mr-cmd" id="mr-cmd">🎯 Démarrer (commandes)</button>' +
-      '<div class="mr-row">' +
-      '<button class="mr-btn mr-sec" id="mr-pause">⏸ Pause</button>' +
-      '<button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button>' +
-      '</div>' +
-      '<div class="mr-row">' +
-      '<button class="mr-btn mr-libre" id="mr-libre">💬 Test libre</button>' +
-      '<button class="mr-btn mr-stop" id="mr-stop">⏹ Arrêter</button>' +
-      '</div>' +
-      '<button class="mr-btn mr-sec" id="mr-fermer">Fermer</button>';
+      '<button class="mr-btn mr-go" id="mr-go">🎙️ Démarrer la dictée</button>' +
+      '<div class="mr-row"><button class="mr-btn mr-sec" id="mr-pause">⏸ Pause</button><button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button></div>' +
+      '<div class="mr-row"><button class="mr-btn mr-stop" id="mr-stop">⏹ Arrêter</button><button class="mr-btn mr-sec" id="mr-fermer">Fermer</button></div>';
     document.body.appendChild(ov);
 
-    document.getElementById("mr-cmd").addEventListener("click", function () { demarrer(true); });
-    document.getElementById("mr-libre").addEventListener("click", function () { demarrer(false); });
+    document.getElementById("mr-go").addEventListener("click", demarrer);
     document.getElementById("mr-pause").addEventListener("click", mettreEnPause);
     document.getElementById("mr-reprendre").addEventListener("click", reprendre);
     document.getElementById("mr-stop").addEventListener("click", arreter);
@@ -123,26 +116,30 @@
   }
 
   function statut(t) { var e = document.getElementById("mr-statut"); if (e) e.textContent = t; }
+  function majRuche() {
+    var e = document.getElementById("mr-ruche"); if (!e) return;
+    if (rucheActive) {
+      var h = etatHives().filter(function (x) { return x.code === rucheActive; })[0];
+      e.textContent = "📝 Notes en cours : " + ((h && h.name) || rucheActive);
+    } else e.textContent = "";
+  }
   function setFinal(t) { var e = document.getElementById("mr-final"); if (e) e.textContent = t; }
   function ajFinal(t) { var e = document.getElementById("mr-final"); if (e && t) e.textContent = (e.textContent ? e.textContent + " " : "") + t; }
   function setPartiel(t) { var e = document.getElementById("mr-partiel"); if (e) e.textContent = t || ""; }
   function journal(t) {
     var j = document.getElementById("mr-journal"); if (!j) return;
-    var d = document.createElement("div"); d.className = "mr-ligne"; d.textContent = t;
-    j.insertBefore(d, j.firstChild);
+    var d = document.createElement("div"); d.className = "mr-ligne"; d.textContent = t; j.insertBefore(d, j.firstChild);
   }
-  function majFab() {
-    var f = document.getElementById("mr-fab"); if (f) f.classList.toggle("ecoute", enEcoute);
-  }
+  function majFab() { var f = document.getElementById("mr-fab"); if (f) f.classList.toggle("ecoute", enEcoute); }
 
   function ouvrir() {
     var ov = document.getElementById("mr-overlay"); if (ov) ov.classList.add("ouvert");
     if (!pluginVosk()) statut("⚠️ Module vocal introuvable dans cette version.");
-    else if (!VR) statut("⚠️ Logique des commandes non chargée (voix-ruches.js).");
+    else if (!VR) statut("⚠️ Logique vocale non chargée (voix-ruches.js).");
+    majRuche();
   }
   function fermer() { var ov = document.getElementById("mr-overlay"); if (ov) ov.classList.remove("ouvert"); }
 
-  // ---- lecture du texte renvoyé par Vosk (chaînes JSON) ----
   function litTexte(data, cles) {
     if (!data) return "";
     for (var i = 0; i < cles.length; i++) {
@@ -153,29 +150,50 @@
     return "";
   }
 
+  function ouvrirCible(h) {
+    if (!h) return;
+    bip(760);
+    var change = rucheActive !== h.code;
+    rucheActive = h.code;
+    ouvrirRuche(h.code);
+    if (change) noteDemarrer(h.code); // nouvelle entrée datée
+    journal("→ " + (h.name || h.code));
+    majRuche();
+  }
+  function rucheSuivante() {
+    var hs = etatHives(); if (!hs.length) return;
+    var i = rucheActive ? hs.findIndex(function (h) { return h.code === rucheActive; }) : -1;
+    ouvrirCible(hs[(i + 1) % hs.length]);
+  }
+
+  // Interprète chaque phrase reconnue : agit sur les commandes ET enregistre
+  // tout (hors commandes de contrôle pures) dans le bloc-notes de la ruche.
   function traiter(texte) {
     if (!texte) return;
     ajFinal(texte); setPartiel("");
-    if (!modeCommandes || !VR) return;
-    var r = VR.analyser(texte, etatHives());
-    switch (r.intent) {
-      case "RUCHE":
-        bip(760); journal("→ " + (r.ruche.name || r.ruche.code)); ouvrirRuche(r.ruche.code); break;
-      case "PAUSE": mettreEnPause(); break;
-      case "REPRENDRE": reprendre(); break;
-      case "ARRETER": journal("⏹ terminer"); arreter(); break;
-      case "SUIVANTE": rucheSuivante(); break;
-      case "ANNULER": journal("↩️ annuler"); break;
-      default: journal("… « " + r.texte + " » (non reconnu)");
+    var r = VR ? VR.analyser(texte, etatHives()) : { intent: "INCONNU", texte: texte };
+    // En pause : on n'enregistre plus et on n'agit plus, SAUF « reprendre ».
+    // Le micro reste allumé pour pouvoir reprendre à la voix.
+    if (notesPause) {
+      if (r.intent === "REPRENDRE") reprendre();
+      else journal("⏸ en pause (non enregistré : « " + r.texte + " »)");
+      return;
     }
-  }
-
-  function rucheSuivante() {
-    var hs = etatHives(); if (!hs.length) return;
-    var cur = etatCourante();
-    var i = cur ? hs.findIndex(function (h) { return h.code === cur.code; }) : -1;
-    var n = hs[(i + 1) % hs.length];
-    if (n) { bip(760); journal("→ " + (n.name || n.code) + " (suivante)"); ouvrirRuche(n.code); }
+    var controlePur = false;
+    switch (r.intent) {
+      case "RUCHE": ouvrirCible(r.ruche); break;           // puis on enregistre la phrase
+      case "SUIVANTE": controlePur = true; rucheSuivante(); break;
+      case "PAUSE": controlePur = true; mettreEnPause(); break;
+      case "REPRENDRE": controlePur = true; break;          // déjà en écoute
+      case "ARRETER": controlePur = true; journal("✓ « terminer » — l'écoute continue"); rucheActive = null; majRuche(); break;
+      case "ANNULER": controlePur = true; journal("↩️ annuler"); break;
+      default: break;
+    }
+    if (!controlePur) {
+      var code = rucheCible();
+      if (code) { noteAjouter(code, texte); journal("✎ " + texte); }
+      else journal("… dites d'abord une ruche (ex. « ruche douze »)");
+    }
   }
 
   async function poserEcouteurs(V) {
@@ -184,56 +202,50 @@
     handles.push(await V.addListener("onResult", function (d) { traiter(litTexte(d, ["result", "text"])); }));
     handles.push(await V.addListener("onFinalResults", function (d) { traiter(litTexte(d, ["finalResult", "result", "text"])); }));
     handles.push(await V.addListener("onError", function (d) { statut("❌ " + ((d && d.error) || "erreur")); }));
-    handles.push(await V.addListener("onTimeout", function () { statut("⏱️ fin d'écoute (silence)."); enEcoute = false; majFab(); }));
+    // onTimeout : on NE coupe PAS — on relance l'écoute pour rester actif.
+    handles.push(await V.addListener("onTimeout", async function () { if (enEcoute) { try { await V.start({}); } catch (e) {} } }));
   }
   async function retirerEcouteurs() {
     for (var i = 0; i < handles.length; i++) { try { await handles[i].remove(); } catch (e) {} }
     handles = [];
   }
 
-  async function demarrer(commandes) {
+  async function demarrer() {
     var V = pluginVosk(); if (!V) { statut("⚠️ Module vocal indisponible."); return; }
-    if (enEcoute) { await arreter(); }
-    modeCommandes = !!commandes;
+    if (enEcoute) return;
     try {
-      setFinal(""); setPartiel("");
+      setFinal(""); setPartiel(""); notesPause = false;
       if (!modeleCharge) { statut("⏳ Chargement du modèle français…"); await V.loadModel({ modelName: MODELE }); modeleCharge = true; }
       await poserEcouteurs(V);
-      var opts = {};
-      if (modeCommandes && VR) {
-        var g = VR.construireGrammaire(etatHives());
-        // Le plugin Vosk 1.0.1 assemble la grammaire en "[" + phrases jointes
-        // par "," + "]" SANS guillemets -> JSON invalide -> plantage natif.
-        // On entoure donc chaque phrase de guillemets pour qu'il produise un
-        // tableau JSON correct : ["ruche douze","pause","[unk]"].
-        opts.grammar = g.map(function (p) { return '"' + p + '"'; });
-        statut("🎯 Commandes — écoute… (" + etatHives().length + " ruches). Android peut demander le micro.");
-        journal("Grammaire : " + g.length + " phrases attendues.");
-      } else {
-        statut("💬 Test libre — écoute… parlez.");
-      }
-      await V.start(opts);
+      statut("🎙️ Écoute… parlez. (Le micro reste allumé jusqu'à « Arrêter ».)");
+      await V.start({}); // dictée libre : on capte tout
       enEcoute = true; majFab();
     } catch (e) {
       statut("❌ " + ((e && (e.message || e.errorMessage)) || "échec du démarrage (micro refusé ?)"));
       enEcoute = false; majFab();
     }
   }
-
-  async function mettreEnPause() {
-    var V = pluginVosk(); if (!V || !enEcoute) return;
-    try { await V.pause(); statut("⏸ en pause — dites « reprendre » ou touchez Reprendre."); } catch (e) {}
+  // Pause = on gèle l'ENREGISTREMENT des notes (le micro reste allumé pour
+  // entendre « reprendre »). Ce n'est pas le V.pause() de Vosk (qui, lui,
+  // couperait l'écoute et empêcherait de reprendre à la voix).
+  function mettreEnPause() {
+    if (notesPause) return;
+    notesPause = true; bip(330);
+    statut("⏸ Prise de notes en pause — dites « reprendre » (ou touchez Reprendre).");
+    journal("⏸ pause");
   }
-  async function reprendre() {
-    var V = pluginVosk(); if (!V) return;
-    try { await V.resume(); statut(modeCommandes ? "🎯 écoute…" : "💬 écoute…"); } catch (e) {}
+  function reprendre() {
+    if (!notesPause) return;
+    notesPause = false; bip(550);
+    statut("🎙️ Écoute… (notes reprises).");
+    journal("▶️ reprise");
   }
   async function arreter() {
     var V = pluginVosk(); if (!V) return;
     try { await V.stop(); } catch (e) {}
     await retirerEcouteurs();
-    if (enEcoute) statut("⏹ arrêté.");
-    enEcoute = false; majFab();
+    statut("⏹ Arrêté. (Vos notes sont enregistrées sur les fiches.)");
+    enEcoute = false; notesPause = false; majFab();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", construireUI);
