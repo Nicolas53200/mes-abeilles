@@ -137,6 +137,14 @@ jobs:
           # Le plugin charge le modele via loadModel({modelName:"vosk-model-small-fr-0.22"})
           # qui depaquette assets/<modelName>. Le dossier doit donc exister tel quel.
           test -d "$ASSETS/$MODELE" || { echo "ERREUR: dossier modele absent apres decompression"; ls -la "$ASSETS"; exit 1; }
+          # Les zips bruts d'alphacephei ne contiennent PAS le fichier "uuid"
+          # que Vosk (StorageService) attend pour depaqueter le modele -> sinon
+          # "Model unpacking failed: <modele>/uuid". On le cree (marqueur de
+          # version, contenu stable).
+          if [ ! -f "$ASSETS/$MODELE/uuid" ]; then
+            echo "mesabeilles-vosk-model-small-fr-0.22" > "$ASSETS/$MODELE/uuid"
+            echo "Fichier uuid cree dans le modele."
+          fi
           echo "Modele en place :"
           du -sh "$ASSETS/$MODELE"
           ls "$ASSETS/$MODELE"
