@@ -202,7 +202,11 @@
       var opts = {};
       if (modeCommandes && VR) {
         var g = VR.construireGrammaire(etatHives());
-        opts.grammar = g;
+        // Le plugin Vosk 1.0.1 assemble la grammaire en "[" + phrases jointes
+        // par "," + "]" SANS guillemets -> JSON invalide -> plantage natif.
+        // On entoure donc chaque phrase de guillemets pour qu'il produise un
+        // tableau JSON correct : ["ruche douze","pause","[unk]"].
+        opts.grammar = g.map(function (p) { return '"' + p + '"'; });
         statut("🎯 Commandes — écoute… (" + etatHives().length + " ruches). Android peut demander le micro.");
         journal("Grammaire : " + g.length + " phrases attendues.");
       } else {
