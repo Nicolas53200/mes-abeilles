@@ -117,10 +117,13 @@
   function analyser(texte, ruches) {
     var n = normaliser(texte);
     if (!n) return { intent: "INCONNU", texte: n };
-    if (contient(n, "mettre en pause|en pause|pause")) return { intent: "PAUSE", texte: n };
-    if (contient(n, "reprendre|reprends|continuer")) return { intent: "REPRENDRE", texte: n };
-    if (contient(n, "ruche suivante|suivante")) return { intent: "SUIVANTE", texte: n };
-    if (contient(n, "arreter|arrete|stop|terminer|termine|fermer|retour|accueil")) return { intent: "ARRETER", texte: n };
+    // Synonymes volontairement larges : chaque apiculteur parle à sa façon.
+    // L'ordre compte : on teste « reprendre » et « suivante » avant « pause ».
+    if (contient(n, "reprendre|reprends|reprend|on reprend|on continue|continuer|continue|c est reparti|vas y|allez y")) return { intent: "REPRENDRE", texte: n };
+    if (contient(n, "ruche suivante|la suivante|passe a la suivante|prochaine ruche|la prochaine|ruche d apres|suivante")) return { intent: "SUIVANTE", texte: n };
+    // « terminer », « stop », « attends »… = mettre en pause (le micro ne se
+    // coupe jamais ; seul le bouton Arrêter stoppe vraiment).
+    if (contient(n, "mettre en pause|en pause|pause|attends|attendez|une minute|une seconde|stop|arrete|arreter|terminer|termine|j ai fini|c est termine")) return { intent: "PAUSE", texte: n };
     if (contient(n, "annuler")) return { intent: "ANNULER", texte: n };
 
     var cand = null, bestLen = 0;

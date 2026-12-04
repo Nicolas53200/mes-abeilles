@@ -64,6 +64,24 @@
     } catch (e) {}
   }
 
+  // ---- confirmation orale (anti-écho) ----
+  // Pendant que l'app parle, on ignore ce que le micro capte (sinon elle
+  // s'entendrait et polluerait les notes). Utilise la synthèse vocale du
+  // système si disponible ; sinon, seul le bip confirme.
+  var sourdJusqu = 0;
+  function parler(txt) {
+    try {
+      sourdJusqu = Date.now() + 2200;
+      if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+        var u = new window.SpeechSynthesisUtterance(String(txt));
+        u.lang = "fr-FR"; u.rate = 1.05;
+        window.speechSynthesis.speak(u);
+      }
+    } catch (e) {}
+  }
+  function reprendreSilencieux() { notesPause = false; majFab(); }
+
   var css = [
     "#mr-fab{position:fixed;right:16px;bottom:96px;z-index:99998;width:60px;height:60px;border-radius:50%;border:0;",
     "background:linear-gradient(135deg,#ff7a18,#ffd24a);color:#130d04;font-size:26px;box-shadow:0 6px 18px rgba(0,0,0,.3)}",
@@ -158,6 +176,7 @@
     ouvrirRuche(h.code);
     if (change) noteDemarrer(h.code); // nouvelle entrée datée
     journal("→ " + (h.name || h.code));
+    parler(h.name || "ruche"); // confirmation orale
     majRuche();
   }
   function rucheSuivante() {
@@ -170,14 +189,17 @@
   // tout (hors commandes de contrôle pures) dans le bloc-notes de la ruche.
   function traiter(texte) {
     if (!texte) return;
+    // Anti-écho : on ignore ce que le micro capte pendant que l'app parle.
+    if (Date.now() < sourdJusqu) { setPartiel(""); return; }
     ajFinal(texte); setPartiel("");
     var r = VR ? VR.analyser(texte, etatHives()) : { intent: "INCONNU", texte: texte };
-    // En pause : on n'enregistre plus et on n'agit plus, SAUF « reprendre ».
-    // Le micro reste allumé pour pouvoir reprendre à la voix.
+    // En pause : « reprendre » relance ; nommer une ruche (ou « suivante »)
+    // relance AUSSI tout seul (l'apiculteur se remet au travail). Le reste est
+    // ignoré. Le micro n'est jamais coupé.
     if (notesPause) {
-      if (r.intent === "REPRENDRE") reprendre();
-      else journal("⏸ en pause (non enregistré : « " + r.texte + " »)");
-      return;
+      if (r.intent === "REPRENDRE") { reprendre(); return; }
+      if (r.intent === "RUCHE" || r.intent === "SUIVANTE") { reprendreSilencieux(); }
+      else { journal("⏸ en pause (non enregistré : « " + r.texte + " »)"); return; }
     }
     var controlePur = false;
     switch (r.intent) {
@@ -185,7 +207,6 @@
       case "SUIVANTE": controlePur = true; rucheSuivante(); break;
       case "PAUSE": controlePur = true; mettreEnPause(); break;
       case "REPRENDRE": controlePur = true; break;          // déjà en écoute
-      case "ARRETER": controlePur = true; journal("✓ « terminer » — l'écoute continue"); rucheActive = null; majRuche(); break;
       case "ANNULER": controlePur = true; journal("↩️ annuler"); break;
       default: break;
     }
@@ -230,13 +251,13 @@
   // couperait l'écoute et empêcherait de reprendre à la voix).
   function mettreEnPause() {
     if (notesPause) return;
-    notesPause = true; bip(330);
-    statut("⏸ Prise de notes en pause — dites « reprendre » (ou touchez Reprendre).");
+    notesPause = true; bip(330); parler("pause");
+    statut("⏸ Prise de notes en pause — dites « reprendre » ou nommez une ruche.");
     journal("⏸ pause");
   }
   function reprendre() {
     if (!notesPause) return;
-    notesPause = false; bip(550);
+    notesPause = false; bip(550); parler("je reprends");
     statut("🎙️ Écoute… (notes reprises).");
     journal("▶️ reprise");
   }
