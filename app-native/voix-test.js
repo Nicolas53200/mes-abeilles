@@ -4,15 +4,19 @@
  * dans le site web). Bouton flottant + écran superposé ; ne modifie rien de
  * Mes Abeilles.
  *
- *  - Dictée libre : on parle naturellement, tout ce qui est dit est enregistré
- *    dans le BLOC-NOTES de la ruche active (trace horodatée, relisable chez soi).
- *  - Commandes détectées dans la parole : « ruche douze » / « commence la ruche
- *    du chêne » ouvre la fiche ; « ruche suivante » ; « pause » / « reprendre ».
- *  - SÉCURITÉ : le micro ne se coupe JAMAIS tout seul. « terminer » ne fait que
- *    clore la prise de notes de la ruche ; seul le bouton « Arrêter » stoppe.
+ * Modèle (simple et robuste) :
+ *  - On nomme une ruche EXISTANTE (« ruche douze », « commence la ruche du
+ *    chêne »…) → sa fiche s'ouvre, une entrée datée démarre, on y enregistre.
+ *  - On dicte des observations → tout va dans le BLOC-NOTES de la ruche active.
+ *  - « terminé / pause / stop / attends »… → clôt la ruche en cours (plus
+ *    d'enregistrement) MAIS l'écoute continue.
+ *  - « reprendre / continue »… → reprend la ruche précédente.
+ *  - Le micro ne se coupe JAMAIS tout seul : seul le bouton « Arrêter » stoppe.
+ *  - Confirmation orale (voix système) avec anti-écho par CONTENU : l'app
+ *    n'ignore que ses propres mots, jamais ceux de l'apiculteur.
  *
- * La logique d'interprétation est dans voix-ruches.js (testée à part). L'écriture
- * du bloc-notes passe par demarrerNoteVocale/ajouterNoteVocale (dans index.html).
+ * Interprétation : voix-ruches.js (testée). Écriture des notes : fonctions
+ * demarrerNoteVocale / ajouterNoteVocale (dans index.html).
  */
 (function () {
   "use strict";
@@ -29,29 +33,23 @@
 
   var VR = window.VoixRuches || null;
   var MODELE = "vosk-model-small-fr-0.22";
-  var modeleCharge = false, enEcoute = false, notesPause = false, handles = [];
-  var rucheActive = null; // code de la ruche dont on prend les notes
+  var modeleCharge = false, enEcoute = false, handles = [];
+  var rucheActive = null;   // ruche dont on enregistre les notes (ou null)
+  var derniereRuche = null; // dernière ruche travaillée (pour « reprendre »)
 
-  // ---- accès aux globales de Mes Abeilles ----
   function etatHives() {
     try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && Array.isArray(s.hives)) ? s.hives : []; }
     catch (e) { return []; }
   }
-  function rucheCible() {
-    if (rucheActive) return rucheActive;
-    try { var s = (typeof state !== "undefined") ? state : (window.state || null); return (s && s.currentHive && s.currentHive.code) || null; }
-    catch (e) { return null; }
-  }
+  function hiveParCode(code) { return etatHives().filter(function (h) { return h.code === code; })[0] || null; }
   function ouvrirRuche(code) {
-    try {
-      if (typeof openHive === "function") { openHive(code); if (typeof setHiveSection === "function") setHiveSection("resume"); return true; }
-    } catch (e) {}
+    try { if (typeof openHive === "function") { openHive(code); if (typeof setHiveSection === "function") setHiveSection("resume"); return true; } } catch (e) {}
     return false;
   }
   function noteDemarrer(code) { try { if (typeof demarrerNoteVocale === "function") demarrerNoteVocale(code); } catch (e) {} }
   function noteAjouter(code, texte) { try { if (typeof ajouterNoteVocale === "function") ajouterNoteVocale(code, texte); } catch (e) {} }
 
-  // ---- bip de confirmation (Web Audio) ----
+  // ---- bip ----
   var actx = null;
   function bip(freq) {
     try {
@@ -64,14 +62,14 @@
     } catch (e) {}
   }
 
-  // ---- confirmation orale (anti-écho) ----
-  // Pendant que l'app parle, on ignore ce que le micro capte (sinon elle
-  // s'entendrait et polluerait les notes). Utilise la synthèse vocale du
-  // système si disponible ; sinon, seul le bip confirme.
-  var sourdJusqu = 0;
+  // ---- confirmation orale + anti-écho PAR CONTENU ----
+  // On mémorise ce que l'app vient de dire ; on n'ignore une phrase reconnue
+  // QUE si elle correspond à cet écho (jamais les vraies paroles de l'apiculteur).
+  var echos = [];
   function parler(txt) {
     try {
-      sourdJusqu = Date.now() + 2200;
+      var n = (VR && VR.normaliser) ? VR.normaliser(txt) : String(txt).toLowerCase();
+      if (n) echos.push({ n: n, exp: Date.now() + 4000 });
       if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
         var u = new window.SpeechSynthesisUtterance(String(txt));
@@ -80,7 +78,15 @@
       }
     } catch (e) {}
   }
-  function reprendreSilencieux() { notesPause = false; majFab(); }
+  function estEcho(n) {
+    var t = Date.now();
+    echos = echos.filter(function (e) { return e.exp > t; });
+    for (var i = 0; i < echos.length; i++) {
+      var e = echos[i].n;
+      if (n === e || n.indexOf(e) >= 0 || e.indexOf(n) >= 0) { echos.splice(i, 1); return true; }
+    }
+    return false;
+  }
 
   var css = [
     "#mr-fab{position:fixed;right:16px;bottom:96px;z-index:99998;width:60px;height:60px;border-radius:50%;border:0;",
@@ -91,7 +97,7 @@
     "#mr-overlay.ouvert{display:flex}",
     "#mr-overlay h2{margin:2px 0;font-size:19px}#mr-sub{color:#cbd5e1;font-size:12px;margin-bottom:8px}",
     "#mr-statut{font-weight:700;margin:4px 0;min-height:22px}",
-    "#mr-zone{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;font-size:18px;line-height:1.4;min-height:54px}",
+    "#mr-zone{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;font-size:18px;line-height:1.4;min-height:48px}",
     "#mr-partiel{color:#9fb3c8;font-style:italic}#mr-final{color:#fff;font-weight:600}",
     "#mr-ruche{color:#ffd24a;font-weight:800;margin:6px 0;min-height:20px}",
     "#mr-journal{flex:1;overflow:auto;margin-top:8px;background:rgba(0,0,0,.2);border-radius:12px;padding:10px;font-size:14px}",
@@ -116,18 +122,18 @@
     var ov = document.createElement("div"); ov.id = "mr-overlay";
     ov.innerHTML =
       '<h2>🎙️ Mode Rucher</h2>' +
-      '<div id="mr-sub">Dites une ruche (« ruche douze »), puis vos observations. Tout est enregistré dans la fiche. Le micro ne s\'arrête qu\'avec le bouton « Arrêter ».</div>' +
+      '<div id="mr-sub">Nommez une ruche (« ruche douze »), puis dictez. « terminé » clôt la ruche (l\'écoute continue). Seul « Arrêter » stoppe le micro.</div>' +
       '<div id="mr-statut">Prêt.</div>' +
       '<div id="mr-ruche"></div>' +
       '<div id="mr-zone"><span id="mr-final"></span> <span id="mr-partiel"></span></div>' +
       '<div id="mr-journal"></div>' +
       '<button class="mr-btn mr-go" id="mr-go">🎙️ Démarrer la dictée</button>' +
-      '<div class="mr-row"><button class="mr-btn mr-sec" id="mr-pause">⏸ Pause</button><button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button></div>' +
+      '<div class="mr-row"><button class="mr-btn mr-sec" id="mr-pause">⏸ Terminer la ruche</button><button class="mr-btn mr-sec" id="mr-reprendre">▶️ Reprendre</button></div>' +
       '<div class="mr-row"><button class="mr-btn mr-stop" id="mr-stop">⏹ Arrêter</button><button class="mr-btn mr-sec" id="mr-fermer">Fermer</button></div>';
     document.body.appendChild(ov);
 
     document.getElementById("mr-go").addEventListener("click", demarrer);
-    document.getElementById("mr-pause").addEventListener("click", mettreEnPause);
+    document.getElementById("mr-pause").addEventListener("click", terminerRuche);
     document.getElementById("mr-reprendre").addEventListener("click", reprendre);
     document.getElementById("mr-stop").addEventListener("click", arreter);
     document.getElementById("mr-fermer").addEventListener("click", fermer);
@@ -136,13 +142,10 @@
   function statut(t) { var e = document.getElementById("mr-statut"); if (e) e.textContent = t; }
   function majRuche() {
     var e = document.getElementById("mr-ruche"); if (!e) return;
-    if (rucheActive) {
-      var h = etatHives().filter(function (x) { return x.code === rucheActive; })[0];
-      e.textContent = "📝 Notes en cours : " + ((h && h.name) || rucheActive);
-    } else e.textContent = "";
+    if (rucheActive) { var h = hiveParCode(rucheActive); e.textContent = "📝 Notes en cours : " + ((h && h.name) || rucheActive); }
+    else e.textContent = "— aucune ruche en cours (nommez-en une) —";
   }
-  function setFinal(t) { var e = document.getElementById("mr-final"); if (e) e.textContent = t; }
-  function ajFinal(t) { var e = document.getElementById("mr-final"); if (e && t) e.textContent = (e.textContent ? e.textContent + " " : "") + t; }
+  function setFinal(t) { var e = document.getElementById("mr-final"); if (e) e.textContent = t || ""; }
   function setPartiel(t) { var e = document.getElementById("mr-partiel"); if (e) e.textContent = t || ""; }
   function journal(t) {
     var j = document.getElementById("mr-journal"); if (!j) return;
@@ -170,13 +173,13 @@
 
   function ouvrirCible(h) {
     if (!h) return;
+    var nouvelle = rucheActive !== h.code; // nouvelle entrée datée si on (re)commence une ruche
+    rucheActive = h.code; derniereRuche = h.code;
     bip(760);
-    var change = rucheActive !== h.code;
-    rucheActive = h.code;
     ouvrirRuche(h.code);
-    if (change) noteDemarrer(h.code); // nouvelle entrée datée
+    if (nouvelle) noteDemarrer(h.code);
     journal("→ " + (h.name || h.code));
-    parler(h.name || "ruche"); // confirmation orale
+    parler(h.name || "ruche");
     majRuche();
   }
   function rucheSuivante() {
@@ -184,36 +187,48 @@
     var i = rucheActive ? hs.findIndex(function (h) { return h.code === rucheActive; }) : -1;
     ouvrirCible(hs[(i + 1) % hs.length]);
   }
+  // « terminé / pause / stop »… : on clôt la ruche en cours, l'écoute continue.
+  function terminerRuche() {
+    if (rucheActive) derniereRuche = rucheActive;
+    rucheActive = null;
+    bip(330); parler("terminé");
+    statut("⏹ Ruche terminée. Nommez une autre ruche, ou dites « reprendre ».");
+    journal("⏹ ruche terminée");
+    majRuche();
+  }
+  // « reprendre » : on continue la dernière ruche (même entrée).
+  function reprendre() {
+    if (!derniereRuche) { journal("… dites d'abord une ruche (ex. « ruche douze »)"); return; }
+    var h = hiveParCode(derniereRuche);
+    if (!h) { journal("… ruche précédente introuvable"); return; }
+    rucheActive = h.code;
+    bip(550);
+    ouvrirRuche(h.code);
+    parler("je reprends");
+    statut("🎙️ Reprise sur " + (h.name || h.code) + "…");
+    journal("▶️ reprise : " + (h.name || h.code));
+    majRuche();
+  }
 
-  // Interprète chaque phrase reconnue : agit sur les commandes ET enregistre
-  // tout (hors commandes de contrôle pures) dans le bloc-notes de la ruche.
   function traiter(texte) {
     if (!texte) return;
-    // Anti-écho : on ignore ce que le micro capte pendant que l'app parle.
-    if (Date.now() < sourdJusqu) { setPartiel(""); return; }
-    ajFinal(texte); setPartiel("");
-    var r = VR ? VR.analyser(texte, etatHives()) : { intent: "INCONNU", texte: texte };
-    // En pause : « reprendre » relance ; nommer une ruche (ou « suivante »)
-    // relance AUSSI tout seul (l'apiculteur se remet au travail). Le reste est
-    // ignoré. Le micro n'est jamais coupé.
-    if (notesPause) {
-      if (r.intent === "REPRENDRE") { reprendre(); return; }
-      if (r.intent === "RUCHE" || r.intent === "SUIVANTE") { reprendreSilencieux(); }
-      else { journal("⏸ en pause (non enregistré : « " + r.texte + " »)"); return; }
-    }
-    var controlePur = false;
+    var n = (VR && VR.normaliser) ? VR.normaliser(texte) : String(texte).toLowerCase();
+    if (estEcho(n)) { setPartiel(""); return; } // l'app s'entend elle-même : on ignore
+    setFinal(texte); setPartiel("");
+    var r = VR ? VR.analyser(texte, etatHives()) : { intent: "INCONNU", texte: n };
     switch (r.intent) {
-      case "RUCHE": ouvrirCible(r.ruche); break;           // puis on enregistre la phrase
-      case "SUIVANTE": controlePur = true; rucheSuivante(); break;
-      case "PAUSE": controlePur = true; mettreEnPause(); break;
-      case "REPRENDRE": controlePur = true; break;          // déjà en écoute
-      case "ANNULER": controlePur = true; journal("↩️ annuler"); break;
-      default: break;
-    }
-    if (!controlePur) {
-      var code = rucheCible();
-      if (code) { noteAjouter(code, texte); journal("✎ " + texte); }
-      else journal("… dites d'abord une ruche (ex. « ruche douze »)");
+      case "RUCHE":
+        ouvrirCible(r.ruche);
+        if (rucheActive) { noteAjouter(rucheActive, texte); journal("✎ " + texte); }
+        return;
+      case "SUIVANTE": rucheSuivante(); return;
+      case "PAUSE": terminerRuche(); return;
+      case "REPRENDRE": reprendre(); return;
+      case "ANNULER": journal("↩️ annuler"); return;
+      default:
+        if (rucheActive) { noteAjouter(rucheActive, texte); journal("✎ " + texte); }
+        else if (/^ruche\b/.test(n)) journal("❓ ruche non reconnue : « " + texte + " » — nommez une ruche existante");
+        else journal("… dites d'abord une ruche (ex. « ruche douze »)");
     }
   }
 
@@ -223,7 +238,6 @@
     handles.push(await V.addListener("onResult", function (d) { traiter(litTexte(d, ["result", "text"])); }));
     handles.push(await V.addListener("onFinalResults", function (d) { traiter(litTexte(d, ["finalResult", "result", "text"])); }));
     handles.push(await V.addListener("onError", function (d) { statut("❌ " + ((d && d.error) || "erreur")); }));
-    // onTimeout : on NE coupe PAS — on relance l'écoute pour rester actif.
     handles.push(await V.addListener("onTimeout", async function () { if (enEcoute) { try { await V.start({}); } catch (e) {} } }));
   }
   async function retirerEcouteurs() {
@@ -235,38 +249,23 @@
     var V = pluginVosk(); if (!V) { statut("⚠️ Module vocal indisponible."); return; }
     if (enEcoute) return;
     try {
-      setFinal(""); setPartiel(""); notesPause = false;
+      setFinal(""); setPartiel(""); rucheActive = null; echos = [];
       if (!modeleCharge) { statut("⏳ Chargement du modèle français…"); await V.loadModel({ modelName: MODELE }); modeleCharge = true; }
       await poserEcouteurs(V);
-      statut("🎙️ Écoute… parlez. (Le micro reste allumé jusqu'à « Arrêter ».)");
-      await V.start({}); // dictée libre : on capte tout
-      enEcoute = true; majFab();
+      statut("🎙️ Écoute… nommez une ruche puis dictez. (Micro allumé jusqu'à « Arrêter ».)");
+      await V.start({});
+      enEcoute = true; majFab(); majRuche();
     } catch (e) {
       statut("❌ " + ((e && (e.message || e.errorMessage)) || "échec du démarrage (micro refusé ?)"));
       enEcoute = false; majFab();
     }
-  }
-  // Pause = on gèle l'ENREGISTREMENT des notes (le micro reste allumé pour
-  // entendre « reprendre »). Ce n'est pas le V.pause() de Vosk (qui, lui,
-  // couperait l'écoute et empêcherait de reprendre à la voix).
-  function mettreEnPause() {
-    if (notesPause) return;
-    notesPause = true; bip(330); parler("pause");
-    statut("⏸ Prise de notes en pause — dites « reprendre » ou nommez une ruche.");
-    journal("⏸ pause");
-  }
-  function reprendre() {
-    if (!notesPause) return;
-    notesPause = false; bip(550); parler("je reprends");
-    statut("🎙️ Écoute… (notes reprises).");
-    journal("▶️ reprise");
   }
   async function arreter() {
     var V = pluginVosk(); if (!V) return;
     try { await V.stop(); } catch (e) {}
     await retirerEcouteurs();
     statut("⏹ Arrêté. (Vos notes sont enregistrées sur les fiches.)");
-    enEcoute = false; notesPause = false; majFab();
+    enEcoute = false; rucheActive = null; majFab(); majRuche();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", construireUI);
