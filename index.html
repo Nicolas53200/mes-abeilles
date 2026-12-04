@@ -3702,7 +3702,7 @@ function alerts(){
           <div class="alert-meta">État actuel : <strong>${notificationState}</strong>. Fonctionne surtout quand l'app est ouverte ou relancée.</div>
         </div>
       </div>
-      <div class="alert-actions-row" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="alert-actions-row" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
         <button class="assist-btn" onclick="requestNotificationPermission()">Autoriser les notifications</button>
         <button class="assist-btn secondary" onclick="showCalendarOnboarding(true)">Configurer calendrier</button>
         <button class="assist-btn secondary" onclick="refreshWeatherAlerts(true)">Vérifier météo maintenant</button>
