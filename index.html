@@ -3006,6 +3006,7 @@ function suffixeTournee(visibles){
 function hiveCard(h){
   const warn = h.alerts > 0;
   const isRuchette = h.type === "ruchette";
+  const derV = (typeof derniereVisite === "function") ? derniereVisite(h) : ((h.visites && h.visites.length) ? h.visites[0] : null);
   const apiaryName = apiaryNameForHive(h) || "Sans rucher";
   const colors = colorForApiary(apiaryName, h.code);
   const imageClass = isRuchette ? "" : "apiary-gradient";
@@ -3021,12 +3022,17 @@ function hiveCard(h){
         <h3 class="hive-title">${isRuchette ? 'Ruchette' : 'Ruche'} ${escapeHtml(h.name)}</h3>
         <div class="hive-apiary"><span class="apiary-color-dot" style="--apiary-c1:${colors[0]};--apiary-c2:${colors[1]}"></span>${escapeHtml(apiaryName)}</div>
         <div class="hive-status ${warn ? 'warn' : ''}">
-          <span class="status-dot"></span>${h.statusIcon ? h.statusIcon + " " : ""}${h.status || latestVisitScore(h).status.label}
+          <span class="status-dot"></span>${h.status
+            ? (h.statusIcon ? h.statusIcon + " " : "") + h.status
+            : (() => { const st = latestVisitScore(h).status; return st.icon + " " + st.label; })()}
         </div>
         ${visiteeAujourdhui(h)
           ? `<div class="visit-done">✓ Visite faite aujourd'hui</div>`
-          : `<div class="visit-label">Dernière visite</div>
-             <div class="visit-date">📅 ${h.date}</div>`}
+          : derV
+            ? `<div class="visit-label">Dernière visite</div>
+               <div class="visit-date">📅 ${formatDateFr(derV.date)}</div>`
+            : `<div class="visit-label">Créée le</div>
+               <div class="visit-date">📅 ${h.date}</div>`}
       </div>
       <div class="arrow">›</div>
     </article>
@@ -5505,6 +5511,10 @@ function calculateVisitScore(v){
   return {score:score, status:status, parts:parts, saison:saison, saisonLabel:LIBELLE_SAISON[saison]};
 }
 
+/* Statut neutre quand aucune visite n'a encore été enregistrée : on n'invente
+   JAMAIS un score (plus de faux « 90/100 » ni de « Bonne activité » gratuit). */
+const STATUT_A_EVALUER = { label:"À évaluer", icon:"🕒", tone:"unknown" };
+
 function latestVisitScore(h){
   ensureHiveArrays(h);
   if(h.visites && h.visites.length){
@@ -5512,16 +5522,9 @@ function latestVisitScore(h){
     if(typeof v.score === "number" && v.scoreDetails) return {score:v.score, status:scoreStatus(v.score), parts:v.scoreDetails};
     return calculateVisitScore(v);
   }
-  const fallback = {
-    reine:"Oui",
-    ponte:"Normale",
-    couvain:"Normal",
-    reserves:"Bonnes",
-    varroa:"Non contrôlé",
-    frelons:"Non",
-    force:h.alerts ? "Moyenne" : "Forte"
-  };
-  return calculateVisitScore(fallback);
+  // Aucune visite : pas de score inventé. Le score vaut null et le statut est
+  // « À évaluer » — les affichages gèrent ce cas (barre vide, pas de /100).
+  return { score:null, status:STATUT_A_EVALUER, parts:[], evalue:false };
 }
 
 /* Dernière visite enregistrée (ou null). Sert à afficher des valeurs RÉELLES
@@ -5586,6 +5589,27 @@ function openScoreModal(code){
   const sub = document.getElementById("scoreModalSub");
   const content = document.getElementById("scoreModalContent");
   if(!modal || !content) return;
+
+  // Aucune visite : on explique, sans afficher de score ni de détail inventé.
+  if(s.score === null || s.evalue === false){
+    if(sub) sub.textContent = `${h.name} · ${s.status.icon} ${s.status.label}`;
+    content.innerHTML = `
+      <div class="status-score-card" style="cursor:default;margin-bottom:14px">
+        <div class="status-score-value">${s.status.icon} ${s.status.label}</div>
+        <div class="mini-help">Pas encore de visite enregistrée pour cette ${h.type === "ruchette" ? "ruchette" : "ruche"}. Le score apparaîtra après la première visite.</div>
+        <div class="score-bar"><div class="score-bar-fill" style="width:0%"></div></div>
+      </div>
+      <div class="score-scale">
+        <div>90–100 : 🟢 Excellente</div>
+        <div>70–89 : 🟢 Bonne activité</div>
+        <div>50–69 : 🟡 Surveillance</div>
+        <div>30–49 : 🟠 Risque</div>
+        <div>0–29 : 🔴 Critique</div>
+      </div>
+    `;
+    modal.classList.add("open");
+    return;
+  }
 
   if(sub) sub.textContent = `${h.name} · ${s.status.icon} ${s.status.label} · ${s.score}/100`;
 
@@ -6554,7 +6578,16 @@ function normalizeHives(){
     if(!h.photos) h.photos = [];
     if(!h.documents) h.documents = [];
     if(typeof h.alerts !== "number") h.alerts = Number(h.alerts || 0);
-    if(!h.status) h.status = "Bonne activité";
+    // Statut jamais inventé : s'il manque, on le laisse VIDE. L'affichage
+    // (carte, résumé) calcule alors le vrai statut depuis les visites, ou
+    // « 🕒 À évaluer » s'il n'y en a pas. On NE calcule rien ici : normalizeHives
+    // tourne au chargement, avant l'initialisation des constantes de saison.
+    if(typeof h.status !== "string") h.status = "";
+    // Nettoyage des anciens « Bonne activité » posés d'office SANS visite : ce
+    // libellé optimiste n'était jamais fondé sur des données. On ne touche ni
+    // aux statuts issus d'une vraie visite, ni à « À surveiller » / « En cours
+    // d'établissement ».
+    if(h.status === "Bonne activité" && !(h.visites && h.visites.length)) h.status = "";
     if(h.apiary === "Nouveau rucher") h.apiary = "";
   });
 }
@@ -8181,7 +8214,10 @@ function convertirEnRuche(code){
   if(!h) return;
   if(!confirm(`Convertir la ruchette "${h.name}" en ruche ?\n\nTout l'historique sera conservé.`)) return;
   h.type   = "ruche";
-  h.status = "Bonne activité";
+  // On n'affirme pas « Bonne activité » sans donnée : statut vide → l'affichage
+  // calcule le vrai statut depuis les visites, ou « 🕒 À évaluer » s'il n'y en a pas.
+  h.status = "";
+  h.statusIcon = "";
   h.theme  = "acacia";
   h.tag    = "orange";
   h.honey  = h.honey || 0;
@@ -8360,7 +8396,10 @@ function createHiveDemo(){
 
   state.hives.push({
     code, name, apiary, type, gps, location,
-    status: type === "ruchette" ? "En cours d'établissement" : "Bonne activité",
+    // Pas de « Bonne activité » gratuit : tant qu'aucune visite n'est saisie,
+    // une ruche reste « à évaluer » (statut vide → affiché « 🕒 À évaluer »).
+    // Une ruchette garde son état de cycle de vie, qui est vrai par définition.
+    status: type === "ruchette" ? "En cours d'établissement" : "",
     date: new Date().toLocaleDateString("fr-FR"),
     theme: type === "ruchette" ? "lavender" : "acacia",
     tag: type === "ruchette" ? "purple" : "orange",

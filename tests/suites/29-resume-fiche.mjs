@@ -133,5 +133,54 @@ export default () => executerSuite('Résumé fiche — valeurs réelles', async 
   rapport.verifier('la fiche montre la couleur', /Vert/.test(fiche));
   rapport.verifier('la fiche montre la date (« Depuis »)', /Depuis/.test(fiche));
 
+  rapport.section('Statut jamais inventé (pas de « Bonne activité » ni 90 sans visite)');
+  rapport.verifier('latestVisitScore sans visite → score null', await page.evaluate(() =>
+    latestVisitScore({ code:'ZZ', type:'ruche', visites:[] }).score === null));
+  rapport.verifier('latestVisitScore sans visite → statut « À évaluer »', await page.evaluate(() =>
+    latestVisitScore({ code:'ZZ', type:'ruche', visites:[] }).status.label === 'À évaluer'));
+
+  const carte = await page.evaluate(() =>
+    hiveCard({ code:'RUCHE-NEUVE', name:'Neuve', type:'ruche', alerts:0, visites:[], date:'01/01/2026' }));
+  rapport.verifier('carte ruche neuve → « À évaluer »', /À évaluer/.test(carte), carte.slice(0,0));
+  rapport.verifier('carte ruche neuve → PAS « Bonne activité »', !/Bonne activité/.test(carte));
+  rapport.verifier('carte ruche neuve → PAS de « 90 »', !/\b90\b/.test(carte));
+  rapport.verifier('carte ruche neuve → « Créée le » (pas « Dernière visite »)',
+    /Créée le/.test(carte) && !/Dernière visite/.test(carte));
+  const carteVisitee = await page.evaluate(() =>
+    hiveCard({ code:'RUCHE-V', name:'V', type:'ruche', alerts:0, date:'01/01/2026',
+      visites:[{ id:'v', date:'2026-05-20', reine:'Oui', score:80, scoreDetails:[] }] }));
+  rapport.verifier('carte ruche visitée → « Dernière visite » avec la vraie date',
+    /Dernière visite/.test(carteVisitee) && /20\/05\/2026/.test(carteVisitee), carteVisitee.match(/📅[^<]*/)?.[0] || '');
+
+  const modal = await page.evaluate(() => {
+    openScoreModal('RUCHE-NOWHERE'); // code inconnu → retombe sur une ruche existante
+    // Force le cas « sans visite » sur une ruche vierge créée à la volée :
+    state.hives.push({ code:'RUCHE-VIERGE', name:'Vierge', type:'ruche', alerts:0, visites:[] });
+    openScoreModal('RUCHE-VIERGE');
+    const c = document.getElementById('scoreModalContent');
+    return c ? c.innerHTML : '';
+  });
+  rapport.verifier('modale score sans visite → message « pas encore de visite »', /[Pp]as encore de visite/.test(modal));
+  rapport.verifier('modale score sans visite → aucun score chiffré /100', !/\d+\s*\/\s*100/.test(modal), modal.slice(0,40));
+
+  rapport.section('Garde anti-régression : chargement avec visites mais sans statut');
+  // Reproduit le cas où normalizeHives (au chargement) rencontrait une ruche
+  // avec visites mais sans champ status : il ne doit JAMAIS appeler le calcul de
+  // score à ce moment (constantes de saison pas encore initialisées → TDZ).
+  await amorcer(page, { ...RUCHER_TYPE, hives:[
+    { code:'RUCHE-001', name:'Lavande', type:'ruche',
+      visites:[{ id:'v', date:'2026-05-10', reine:'Oui', ponte:'Normale', couvain:'Normal', reserves:'Bonnes', varroa:'Comptage OK', frelons:'Non', force:'Forte' }] }
+  ] });
+  const erreursAvant = erreurs.length;
+  await page.goto(origine);
+  await page.waitForTimeout(700);
+  rapport.verifier('aucune erreur « before initialization » au chargement',
+    !erreurs.slice(erreursAvant).some(e => /before initialization/.test(e)),
+    erreurs.slice(erreursAvant)[0] || '');
+  rapport.verifier('constantes de saison bien initialisées',
+    await page.evaluate(() => typeof SAISON_REGLES !== 'undefined' && typeof ZONES_APICOLES !== 'undefined'));
+  rapport.verifier('statut affiché honnête (pas « 90/100 » figé)',
+    await page.evaluate(() => { const c = hiveCard(trouverRucheParCode('RUCHE-001')); return !/90\s*\/\s*100/.test(c); }));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });
