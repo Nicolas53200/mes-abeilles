@@ -89,5 +89,34 @@ export default () => executerSuite('Résumé fiche — valeurs réelles', async 
   rapport.verifier('Centre : 25 mars = printemps', parZone.centreMars === 'printemps', parZone.centreMars);
   rapport.verifier('Montagne : 25 mars = encore hiver (plus tard)', parZone.montMars === 'hiver', parZone.montMars);
 
+  rapport.section('Zone apicole déduite du GPS (latitude)');
+  rapport.verifier('latitude du Sud → « sud »', await page.evaluate(() =>
+    zoneDepuisLatitude(43.3) === 'sud'));
+  rapport.verifier('latitude du Centre → « centre »', await page.evaluate(() =>
+    zoneDepuisLatitude(45.8) === 'centre'));
+  rapport.verifier('latitude du Nord → « nord »', await page.evaluate(() =>
+    zoneDepuisLatitude(49.5) === 'nord'));
+  rapport.verifier('latitude invalide → null', await page.evaluate(() =>
+    zoneDepuisLatitude('abc') === null));
+
+  const auto = await page.evaluate(() => {
+    const avant = state.profil ? { zone: state.profil.zone, zoneAuto: state.profil.zoneAuto } : null;
+    if (!state.profil) state.profil = {};
+    delete state.profil.zone; delete state.profil.zoneAuto;
+    majZoneDepuisGPS(43.3);                 // première géoloc → sud auto
+    const apresSud = { zone: state.profil.zone, auto: state.profil.zoneAuto };
+    majZoneDepuisGPS(49.5);                 // nouvelle géoloc → nord (était auto)
+    const apresNord = { zone: state.profil.zone, auto: state.profil.zoneAuto };
+    state.profil.zone = 'montagne'; state.profil.zoneAuto = false; // choix manuel
+    majZoneDepuisGPS(43.3);                 // le GPS ne doit PAS écraser un choix manuel
+    const apresManuel = { zone: state.profil.zone, auto: state.profil.zoneAuto };
+    if (avant) { state.profil.zone = avant.zone; state.profil.zoneAuto = avant.zoneAuto; }
+    else { delete state.profil.zone; delete state.profil.zoneAuto; }
+    return { apresSud, apresNord, apresManuel };
+  });
+  rapport.verifier('1re géoloc règle la zone (sud, auto)', auto.apresSud.zone === 'sud' && auto.apresSud.auto === true, JSON.stringify(auto.apresSud));
+  rapport.verifier('une zone auto peut être réactualisée (→ nord)', auto.apresNord.zone === 'nord' && auto.apresNord.auto === true, JSON.stringify(auto.apresNord));
+  rapport.verifier('un choix manuel n\'est jamais écrasé par le GPS', auto.apresManuel.zone === 'montagne' && auto.apresManuel.auto === false, JSON.stringify(auto.apresManuel));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

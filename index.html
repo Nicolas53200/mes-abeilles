@@ -3799,13 +3799,13 @@ function admin(){
       <div class="field"><label>Adresse</label><input id="adminAdresse" value="${escapeHtml(p.adresse || "")}" placeholder="Adresse de l'entreprise" maxlength="200" autocomplete="street-address"></div>
 
       <div class="field">
-        <label for="adminZone">Zone apicole</label>
+        <label for="adminZone">📍 Zone apicole (climat)</label>
         <select id="adminZone">
           ${Object.entries(ZONES_APICOLES).map(([cle, z]) =>
             `<option value="${escapeHtml(cle)}" ${(p.zone || "centre") === cle ? "selected" : ""}>${escapeHtml(z.label)}</option>`
           ).join("")}
         </select>
-        <div class="mini-help">Décale les repères de saison de la section Actions <strong>et du score des visites</strong>. Le printemps n'arrive pas au même moment partout.</div>
+        <div class="mini-help">${p.zoneAuto ? "✅ Choisie automatiquement d'après la position GPS de tes ruches. " : ""}Décale les repères de saison de la section Actions <strong>et du score des visites</strong>. Le printemps n'arrive pas au même moment partout. <strong>Astuce :</strong> quand tu géolocalises une ruche, cette zone se règle toute seule (sauf si tu la choisis ici à la main).</div>
       </div>
       <div class="field"><label>Téléphone</label><input id="adminTelephone" type="tel" value="${escapeHtml(p.telephone || "")}" placeholder="06 12 34 56 78" inputmode="tel" maxlength="20" autocomplete="tel"></div>
       <div class="field"><label>Email</label><input id="adminEmail" type="email" value="${escapeHtml(p.email || "")}" placeholder="nom@exemple.fr" inputmode="email" maxlength="120" autocomplete="email"></div>
@@ -3906,7 +3906,10 @@ function saveAdmin(){
   state.profil.telephone = document.getElementById("adminTelephone")?.value || "";
   state.profil.email = document.getElementById("adminEmail")?.value || "";
   const zoneChoisie = document.getElementById("adminZone")?.value;
-  if(zoneChoisie && ZONES_APICOLES[zoneChoisie]) state.profil.zone = zoneChoisie;
+  if(zoneChoisie && ZONES_APICOLES[zoneChoisie]){
+    state.profil.zone = zoneChoisie;
+    state.profil.zoneAuto = false; // choix explicite : le GPS ne l'écrasera plus
+  }
   const logoInput = document.getElementById("adminLogo");
   if(logoInput && logoInput.files && logoInput.files[0]){
     state.profil.logoName = logoInput.files[0].name;
@@ -4293,6 +4296,37 @@ const ZONES_APICOLES = {
 
 function zoneApicole(){
   return ZONES_APICOLES[state.profil?.zone] || ZONES_APICOLES.centre;
+}
+
+/* Déduit la zone apicole à partir de la latitude d'une position GPS.
+   La France métropolitaine va d'environ 42,3°N (sud) à 51°N (nord).
+   La Montagne dépend de l'altitude (pas de la latitude), donc elle reste
+   un choix manuel : on ne la devine jamais depuis le GPS. */
+function zoneDepuisLatitude(lat){
+  const l = Number(lat);
+  if(!isFinite(l)) return null;
+  if(l < 44.5) return "sud";
+  if(l < 47.5) return "centre";
+  return "nord";
+}
+
+/* Quand on géolocalise une ruche, on choisit automatiquement la zone apicole
+   du profil d'après la latitude — sauf si l'apiculteur a déjà choisi sa zone
+   à la main (dans ce cas son choix est conservé). Le drapeau zoneAuto distingue
+   une zone devinée par le GPS d'une zone choisie dans le profil. */
+function majZoneDepuisGPS(lat){
+  const z = zoneDepuisLatitude(lat);
+  if(!z) return;
+  if(!state.profil) state.profil = {};
+  // On ne touche à la zone que si elle n'a jamais été fixée à la main.
+  if(state.profil.zone && !state.profil.zoneAuto) return;
+  if(state.profil.zone === z && state.profil.zoneAuto) return;
+  state.profil.zone = z;
+  state.profil.zoneAuto = true;
+  saveState();
+  if(typeof showToast === "function"){
+    showToast("📍 Zone apicole réglée sur « " + (ZONES_APICOLES[z]?.label || z) + " » d'après la position");
+  }
 }
 
 /* Mois 1-12 décalé selon la zone : un apiculteur du Sud reçoit fin février
@@ -8168,6 +8202,7 @@ function getGPS(targetPrefix){
       const gps = lat + ", " + lng;
       const input = document.getElementById(targetPrefix + "Gps");
       if(input) input.value = gps;
+      majZoneDepuisGPS(pos.coords.latitude);
       const link = document.getElementById(targetPrefix + "MapLink");
       if(link){
         link.href = "https://www.google.com/maps?q=" + encodeURIComponent(gps);
@@ -8208,6 +8243,7 @@ function localiserRuche(code){
       const lat = pos.coords.latitude.toFixed(6);
       const lng = pos.coords.longitude.toFixed(6);
       h.gps = lat + ", " + lng;
+      majZoneDepuisGPS(pos.coords.latitude);
       saveState();
       // Rafraîchir la fiche si elle est affichée pour cette ruche.
       if(state.currentHive && state.currentHive.code === h.code){
