@@ -74,5 +74,20 @@ export default () => executerSuite('Résumé fiche — valeurs réelles', async 
     return parfait.score === 100;
   }));
 
+  rapport.section('Saison décalée par la zone apicole du profil');
+  const parZone = await page.evaluate(() => {
+    const avant = state.profil && state.profil.zone;
+    const set = z => { if (!state.profil) state.profil = {}; state.profil.zone = z; };
+    set('centre'); const centreFev = saisonDe('2026-02-25'); const centreMars = saisonDe('2026-03-25');
+    set('sud'); const sudFev = saisonDe('2026-02-25');
+    set('montagne'); const montMars = saisonDe('2026-03-25');
+    if (avant === undefined) delete state.profil.zone; else state.profil.zone = avant;
+    return { centreFev, centreMars, sudFev, montMars };
+  });
+  rapport.verifier('Centre : 25 février = hiver', parZone.centreFev === 'hiver', parZone.centreFev);
+  rapport.verifier('Sud : 25 février = déjà printemps (plus tôt)', parZone.sudFev === 'printemps', parZone.sudFev);
+  rapport.verifier('Centre : 25 mars = printemps', parZone.centreMars === 'printemps', parZone.centreMars);
+  rapport.verifier('Montagne : 25 mars = encore hiver (plus tard)', parZone.montMars === 'hiver', parZone.montMars);
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

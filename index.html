@@ -3805,7 +3805,7 @@ function admin(){
             `<option value="${escapeHtml(cle)}" ${(p.zone || "centre") === cle ? "selected" : ""}>${escapeHtml(z.label)}</option>`
           ).join("")}
         </select>
-        <div class="mini-help">Décale les repères de saison de la section Actions. Le printemps n'arrive pas au même moment partout.</div>
+        <div class="mini-help">Décale les repères de saison de la section Actions <strong>et du score des visites</strong>. Le printemps n'arrive pas au même moment partout.</div>
       </div>
       <div class="field"><label>Téléphone</label><input id="adminTelephone" type="tel" value="${escapeHtml(p.telephone || "")}" placeholder="06 12 34 56 78" inputmode="tel" maxlength="20" autocomplete="tel"></div>
       <div class="field"><label>Email</label><input id="adminEmail" type="email" value="${escapeHtml(p.email || "")}" placeholder="nom@exemple.fr" inputmode="email" maxlength="120" autocomplete="email"></div>
@@ -5350,11 +5350,16 @@ const BASE_SCORE_MAPS = {
 const SCORE_MAX = { reine:20, ponte:20, couvain:15, reserves:15, varroa:15, frelons:10, population:5 };
 const LIBELLE_SAISON = { printemps:"🌱 Printemps", ete:"☀️ Été", automne:"🍂 Automne", hiver:"❄️ Hiver" };
 
-/* Saison à partir de la date de la visite (hémisphère nord). */
+/* Saison à partir de la date de la visite, DÉCALÉE selon la zone apicole du
+   profil (réglage existant : Sud/Centre/Nord/Montagne). Le printemps n'arrive
+   pas au même moment partout — on réutilise le même décalage que la section
+   Actions pour rester cohérent. */
 function saisonDe(dateISO){
-  let m;
-  try{ m = parseInt(String(dateISO || todayISO()).slice(5,7),10); }catch(e){ m = new Date().getMonth()+1; }
-  if(!(m >= 1 && m <= 12)) m = new Date().getMonth()+1;
+  let d;
+  try{ d = dateISO ? new Date(String(dateISO).slice(0,10) + "T12:00:00") : new Date(); }catch(e){ d = new Date(); }
+  if(!d || isNaN(d.getTime())) d = new Date();
+  try{ if(typeof zoneApicole === "function") d.setDate(d.getDate() - zoneApicole().decalageJours); }catch(e){}
+  const m = d.getMonth() + 1;
   if(m >= 3 && m <= 5) return "printemps";
   if(m >= 6 && m <= 8) return "ete";
   if(m >= 9 && m <= 11) return "automne";
