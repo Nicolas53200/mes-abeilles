@@ -118,5 +118,20 @@ export default () => executerSuite('Résumé fiche — valeurs réelles', async 
   rapport.verifier('une zone auto peut être réactualisée (→ nord)', auto.apresNord.zone === 'nord' && auto.apresNord.auto === true, JSON.stringify(auto.apresNord));
   rapport.verifier('un choix manuel n\'est jamais écrasé par le GPS', auto.apresManuel.zone === 'montagne' && auto.apresManuel.auto === false, JSON.stringify(auto.apresManuel));
 
+  rapport.section('Reine renseignée dès la création');
+  rapport.verifier('code couleur international par année',
+    await page.evaluate(() => couleurAnneeReine(2026) === 'Blanc' && couleurAnneeReine(2024) === 'Vert' &&
+      couleurAnneeReine(2025) === 'Bleu' && couleurAnneeReine(2027) === 'Jaune' && couleurAnneeReine(2023) === 'Rouge'));
+
+  const fiche = await page.evaluate(() => {
+    const h = trouverRucheParCode('RUCHE-001');
+    h.reines = [{ date: todayISO(), annee: '2026', couleur: 'Vert', race: 'Buckfast', origine: '—', marquee: 'Oui', statut: 'En ponte', vue: 'Oui — vue' }];
+    return queenCurrentHTML(h);
+  });
+  rapport.verifier('la fiche montre « Vue »', /Vue/.test(fiche));
+  rapport.verifier('la fiche montre l\'année', /2026/.test(fiche));
+  rapport.verifier('la fiche montre la couleur', /Vert/.test(fiche));
+  rapport.verifier('la fiche montre la date (« Depuis »)', /Depuis/.test(fiche));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });

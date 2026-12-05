@@ -3441,6 +3441,38 @@ function newHive(){
         <a id="newHiveMapLink" class="map-link" style="display:none" target="_blank" rel="noopener">📍 Ouvrir dans la carte</a>
       </div>
 
+      <!-- Reine (commun ruche + ruchette) : rempli dès la création pour que
+           l'onglet Reine ne soit pas vide. Tout est facultatif. -->
+      <div class="assist-card">
+        <div class="field" style="margin-bottom:6px">
+          <label style="font-size:16px"><strong>👑 Reine</strong> <span style="color:#64748b;font-weight:400">(facultatif — tu peux compléter plus tard)</span></label>
+        </div>
+        <div class="field"><label>Reine vue ?</label>
+          <select id="newQueenSeen"><option>Non renseignée</option><option>Oui — vue</option><option>Non — pas vue</option><option>Ponte observée</option></select>
+        </div>
+        <div class="field"><label>Année de naissance</label>
+          <input id="newQueenYear" type="number" placeholder="Ex : ${new Date().getFullYear()}" inputmode="numeric" maxlength="4">
+        </div>
+        <div class="field"><label>Marquée avec couleur</label>
+          <select id="newQueenColor" onchange="suggestQueenYearFromColor()">
+            <option value="">— Non renseignée —</option>
+            <option>Non marquée</option>
+            <option>Blanc</option><option>Jaune</option><option>Rouge</option><option>Vert</option><option>Bleu</option>
+          </select>
+          <div class="mini-help">Code couleur international : Blanc (années en 1/6), Jaune (2/7), Rouge (3/8), Vert (4/9), Bleu (5/0). Choisir la couleur propose l'année.</div>
+        </div>
+        <div class="field"><label>Race</label>
+          <select id="newQueenRace">
+            <option value="">— Non renseignée —</option>
+            <option>Buckfast</option><option>Abeille noire locale</option><option>Carnica</option>
+            <option>Italienne / Ligustica</option><option>Caucasienne</option><option>Hybride</option><option>Inconnue</option><option>Autre</option>
+          </select>
+        </div>
+        <div class="field"><label>Date d'introduction / observation</label>
+          <input id="newQueenDate" type="date" value="${todayISO()}">
+        </div>
+      </div>
+
       <!-- Champs ruche standard -->
       <div id="champsRuche">
         <div class="field"><label>Type de matériel</label>
@@ -4933,6 +4965,31 @@ function ensureQueenArrays(h){
   return h;
 }
 
+/* Code couleur international du marquage des reines, par dernier chiffre de
+   l'année : Blanc 1/6, Jaune 2/7, Rouge 3/8, Vert 4/9, Bleu 5/0. */
+const COULEUR_PAR_CHIFFRE = { 1:"Blanc",6:"Blanc", 2:"Jaune",7:"Jaune", 3:"Rouge",8:"Rouge", 4:"Vert",9:"Vert", 5:"Bleu",0:"Bleu" };
+const CHIFFRES_PAR_COULEUR = { "Blanc":[1,6], "Jaune":[2,7], "Rouge":[3,8], "Vert":[4,9], "Bleu":[5,0] };
+
+function couleurAnneeReine(annee){
+  const d = Number(annee);
+  if(!Number.isFinite(d)) return "";
+  return COULEUR_PAR_CHIFFRE[d % 10] || "";
+}
+
+/* Quand on choisit une couleur de marquage à la création, propose l'année la
+   plus récente correspondant à ce code couleur (sans écraser une saisie). */
+function suggestQueenYearFromColor(){
+  const col = document.getElementById("newQueenColor")?.value;
+  const champ = document.getElementById("newQueenYear");
+  if(!champ || (champ.value && champ.value.trim())) return;
+  const digits = CHIFFRES_PAR_COULEUR[col];
+  if(!digits) return;
+  const cur = new Date().getFullYear();
+  for(let y = cur; y > cur - 10; y--){
+    if(digits.includes(y % 10)){ champ.value = String(y); return; }
+  }
+}
+
 function queenCurrentHTML(h){
   ensureQueenArrays(h);
   const q = h.reines[0] || {
@@ -4946,12 +5003,14 @@ function queenCurrentHTML(h){
   };
   return `
     <div class="info-grid">
+      ${infoBox("Vue", q.vue && q.vue !== "Non renseignée" ? q.vue : (q.statut || "—"))}
       ${infoBox("Année", q.annee || "—")}
       ${infoBox("Couleur", q.couleur || "—")}
+      ${infoBox("Marquée", q.marquee || "—")}
       ${infoBox("Race", q.race || "—")}
       ${infoBox("Origine", q.origine || "—")}
-      ${infoBox("Marquée", q.marquee || "—")}
       ${infoBox("Statut", q.statut || "—")}
+      ${infoBox("Depuis", q.date ? formatDateFr(q.date) : "—")}
     </div>
   `;
 }
@@ -8271,6 +8330,34 @@ function createHiveDemo(){
   const location = document.getElementById("newHiveLocation")?.value.trim() || "";
   const materialType = type === "ruchette" ? "Ruchette" : (document.getElementById("newHiveMaterialType")?.value || "Dadant");
   const materialFrames = type === "ruchette" ? "5 cadres" : (document.getElementById("newHiveFrames")?.value || "10");
+
+  // Reine saisie à la création (facultative) : on crée la fiche reine tout de
+  // suite pour que l'onglet Reine ne soit pas vide.
+  const qSeen  = document.getElementById("newQueenSeen")?.value || "Non renseignée";
+  const qYear  = (document.getElementById("newQueenYear")?.value || "").trim();
+  const qColor = document.getElementById("newQueenColor")?.value || "";
+  const qRace  = document.getElementById("newQueenRace")?.value || "";
+  const qDate  = document.getElementById("newQueenDate")?.value || todayISO();
+  const reines = [];
+  if(qSeen !== "Non renseignée" || qYear || qColor || qRace){
+    const marquee = qColor === "Non marquée" ? "Non" : (qColor ? "Oui" : "—");
+    const statut = qSeen === "Ponte observée" ? "En ponte"
+                 : qSeen === "Oui — vue"      ? "Vue"
+                 : "À vérifier";
+    reines.push({
+      id: "queen_" + Date.now(),
+      date: qDate,
+      annee: qYear || "—",
+      couleur: qColor || "—",
+      race: qRace || "—",
+      origine: type === "ruchette" ? "Ruchette (création)" : "—",
+      marquee,
+      statut,
+      vue: qSeen,
+      notes: ""
+    });
+  }
+
   state.hives.push({
     code, name, apiary, type, gps, location,
     status: type === "ruchette" ? "En cours d'établissement" : "Bonne activité",
@@ -8283,7 +8370,7 @@ function createHiveDemo(){
     frames:materialFrames,
     haussesEnPlace:0,
     materialHistory:[],
-    visites: [], reines: [], divisions: [], hausses: [], recoltes: [], traitements: [], frelons: [], nourrissements: [], pesees: [], transhumances: [], photos: [], documents: []
+    visites: [], reines, divisions: [], hausses: [], recoltes: [], traitements: [], frelons: [], nourrissements: [], pesees: [], transhumances: [], photos: [], documents: []
   });
   saveState();
   showToast("✓ " + (type === "ruchette" ? "Ruchette" : "Ruche") + " " + code + " créée");
@@ -10363,11 +10450,10 @@ function initGlobalMap(){
   });
   _globalMapInstance = map;
 
-  // ── Clé Maptiler ──
-  const MAPTILER_KEY = "56fIuJGnK2IeyLMR2DFY";
-
-  L.tileLayer(`https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key=${MAPTILER_KEY}`,{
-    attribution:'© <a href="https://www.maptiler.com">MapTiler</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  // Tuiles OpenStreetMap standard : gratuites et SANS clé d'API (donc jamais
+  // de « Invalid key »). Attribution obligatoire conservée ci-dessous.
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     maxZoom:19,
     tileSize:256
   }).addTo(map);
