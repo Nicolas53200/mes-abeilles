@@ -5336,23 +5336,75 @@ function pointsFor(value, rules){
   return Object.prototype.hasOwnProperty.call(rules, key) ? rules[key] : (rules.default || 0);
 }
 
+/* Barème de base (= l'été, référence). Chaque critère garde son maximum ;
+   seules les valeurs intermédiaires changent selon la saison (voir ci-dessous). */
+const BASE_SCORE_MAPS = {
+  reine:      {"Oui":20,"Incertain":10,"Non":0, default:10},
+  ponte:      {"Normale":20,"Faible":10,"Absente":0,"À vérifier":5, default:10},
+  couvain:    {"Abondant":15,"Normal":12,"Faible":5,"Absent":0, default:8},
+  reserves:   {"Bonnes":15,"Moyennes":8,"Faibles":0, default:8},
+  varroa:     {"Comptage OK":15,"Présence faible":10,"Non contrôlé":8,"Présence forte":3,"Traitement à prévoir":0, default:8},
+  frelons:    {"Non":10,"Quelques-uns":7,"Piège posé":7,"Piège à poser":4,"Forte pression":2,"Nid signalé à proximité":0, default:7},
+  population: {"Forte":5,"Moyenne":3,"Faible":1, default:3}
+};
+const SCORE_MAX = { reine:20, ponte:20, couvain:15, reserves:15, varroa:15, frelons:10, population:5 };
+const LIBELLE_SAISON = { printemps:"🌱 Printemps", ete:"☀️ Été", automne:"🍂 Automne", hiver:"❄️ Hiver" };
+
+/* Saison à partir de la date de la visite (hémisphère nord). */
+function saisonDe(dateISO){
+  let m;
+  try{ m = parseInt(String(dateISO || todayISO()).slice(5,7),10); }catch(e){ m = new Date().getMonth()+1; }
+  if(!(m >= 1 && m <= 12)) m = new Date().getMonth()+1;
+  if(m >= 3 && m <= 5) return "printemps";
+  if(m >= 6 && m <= 8) return "ete";
+  if(m >= 9 && m <= 11) return "automne";
+  return "hiver";
+}
+
+/* Ajustements saisonniers : mêmes maximums, points différents.
+   - Printemps : développement — une colonie/ruchette faible ou des réserves
+     moyennes ne sont PAS pénalisées durement.
+   - Été : référence (barème de base).
+   - Automne : préparation de l'hivernage — réserves et varroa pèsent plus fort.
+   - Hiver : repos — pas de ponte/couvain = normal (on ne pénalise pas) ;
+     les réserves restent déterminantes. */
+const SAISON_REGLES = {
+  printemps: {
+    population: {"Forte":5,"Moyenne":4,"Faible":3, default:4},
+    reserves:  {"Bonnes":15,"Moyennes":11,"Faibles":6, default:11}
+  },
+  ete: {},
+  automne: {
+    reserves: {"Bonnes":15,"Moyennes":6,"Faibles":0, default:6},
+    varroa:   {"Comptage OK":15,"Présence faible":8,"Non contrôlé":5,"Présence forte":1,"Traitement à prévoir":0, default:5}
+  },
+  hiver: {
+    ponte:    {"Normale":20,"Faible":18,"Absente":17,"À vérifier":17, default:17},
+    couvain:  {"Abondant":15,"Normal":15,"Faible":14,"Absent":13, default:14},
+    reserves: {"Bonnes":15,"Moyennes":7,"Faibles":0, default:7}
+  }
+};
+
 function calculateVisitScore(v){
+  const saison = saisonDe(v && v.date);
+  const regles = SAISON_REGLES[saison] || {};
   const parts = [];
-  function add(name, value, points, max, detail){
-    parts.push({name:name, value:value || "—", points:Number(points || 0), max:max, detail:detail || ""});
+  function add(name, cle, value, detail){
+    const map = regles[cle] || BASE_SCORE_MAPS[cle];
+    parts.push({ name:name, value:value || "—", points:Number(pointsFor(value, map) || 0), max:SCORE_MAX[cle], detail:detail || "" });
   }
 
-  add("🐝 Reine", v.reine, pointsFor(v.reine, {"Oui":20,"Incertain":10,"Non":0, default:10}), 20, "Présence de la reine");
-  add("🥚 Ponte", v.ponte, pointsFor(v.ponte, {"Normale":20,"Faible":10,"Absente":0,"À vérifier":5, default:10}), 20, "Qualité de ponte");
-  add("👶 Couvain", v.couvain, pointsFor(v.couvain, {"Abondant":15,"Normal":12,"Faible":5,"Absent":0, default:8}), 15, "Volume et régularité du couvain");
-  add("🍯 Réserves", v.reserves, pointsFor(v.reserves, {"Bonnes":15,"Moyennes":8,"Faibles":0, default:8}), 15, "Miel et réserves disponibles");
-  add("🦠 Varroa", v.varroa, pointsFor(v.varroa, {"Comptage OK":15,"Présence faible":10,"Non contrôlé":8,"Présence forte":3,"Traitement à prévoir":0, default:8}), 15, "Pression varroa");
-  add("🛡️ Frelons", v.frelons, pointsFor(v.frelons, {"Non":10,"Quelques-uns":7,"Piège posé":7,"Piège à poser":4,"Forte pression":2,"Nid signalé à proximité":0, default:7}), 10, "Pression frelons");
-  add("👥 Population", v.force || v.population, pointsFor(v.force || v.population, {"Forte":5,"Moyenne":3,"Faible":1, default:3}), 5, "Force estimée de la colonie");
+  add("🐝 Reine", "reine", v.reine, "Présence de la reine");
+  add("🥚 Ponte", "ponte", v.ponte, "Qualité de ponte");
+  add("👶 Couvain", "couvain", v.couvain, "Volume et régularité du couvain");
+  add("🍯 Réserves", "reserves", v.reserves, "Miel et réserves disponibles");
+  add("🦠 Varroa", "varroa", v.varroa, "Pression varroa");
+  add("🛡️ Frelons", "frelons", v.frelons, "Pression frelons");
+  add("👥 Population", "population", v.force || v.population, "Force estimée de la colonie");
 
   const score = Math.max(0, Math.min(100, parts.reduce((s,p)=>s + Number(p.points || 0), 0)));
   const status = scoreStatus(score);
-  return {score:score, status:status, parts:parts};
+  return {score:score, status:status, parts:parts, saison:saison, saisonLabel:LIBELLE_SAISON[saison]};
 }
 
 function latestVisitScore(h){

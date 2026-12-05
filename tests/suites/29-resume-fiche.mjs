@@ -50,5 +50,29 @@ export default () => executerSuite('Résumé fiche — valeurs réelles', async 
       return /\/ 100/.test(statusScoreHTML(h));
     }));
 
+  rapport.section('Score saisonnier (les mêmes observations pèsent différemment)');
+  rapport.verifier('saison correcte selon le mois', await page.evaluate(() =>
+    saisonDe('2026-04-10') === 'printemps' && saisonDe('2026-07-10') === 'ete' &&
+    saisonDe('2026-10-10') === 'automne' && saisonDe('2026-01-10') === 'hiver'));
+
+  const ponteAbsente = await page.evaluate(() => ({
+    hiver: calculateVisitScore({ date: '2026-01-15', ponte: 'Absente' }).parts.find(p => p.name.includes('Ponte')).points,
+    ete: calculateVisitScore({ date: '2026-07-15', ponte: 'Absente' }).parts.find(p => p.name.includes('Ponte')).points
+  }));
+  rapport.verifier('ponte absente : pénalisée en été, pas en hiver',
+    ponteAbsente.ete === 0 && ponteAbsente.hiver >= 15, JSON.stringify(ponteAbsente));
+
+  const reservesMoy = await page.evaluate(() => ({
+    automne: calculateVisitScore({ date: '2026-10-15', reserves: 'Moyennes' }).parts.find(p => p.name.includes('Réserves')).points,
+    ete: calculateVisitScore({ date: '2026-07-15', reserves: 'Moyennes' }).parts.find(p => p.name.includes('Réserves')).points
+  }));
+  rapport.verifier('réserves moyennes : plus pénalisées en automne qu\'en été',
+    reservesMoy.automne < reservesMoy.ete, JSON.stringify(reservesMoy));
+
+  rapport.verifier('score total reste dans 0..100', await page.evaluate(() => {
+    const parfait = calculateVisitScore({ date: '2026-07-15', reine: 'Oui', ponte: 'Normale', couvain: 'Abondant', reserves: 'Bonnes', varroa: 'Comptage OK', frelons: 'Non', force: 'Forte' });
+    return parfait.score === 100;
+  }));
+
   rapport.verifier('aucune erreur JavaScript', erreurs.length === 0, erreurs[0] || '');
 });
