@@ -8087,9 +8087,12 @@ function majVisiteVocale(code, champs){
   const jour = (typeof todayISO === "function") ? todayISO() : new Date().toISOString().slice(0,10);
   let v = h.visites.find(x => x && x.vocale && x.date === jour);
   if(!v){
+    // On n'invente RIEN : tout champ non dicté reste « Non renseigné » (affiché
+    // « Non renseigné ce jour »). Le score les traite en valeur neutre (default).
+    const ND = "Non renseigné";
     v = { id:"visit_"+Date.now(), date:jour, title:"Visite vocale", vocale:true,
-      reine:"Oui", reineVue:"Non", ponte:"Normale", couvain:"Normal", cellules:"Non",
-      force:"Forte", reserves:"Bonnes", pollen:"Normal", varroa:"Non contrôlé", frelons:"Non",
+      reine:ND, reineVue:ND, ponte:ND, couvain:ND, cellules:ND,
+      force:ND, reserves:ND, pollen:ND, varroa:ND, frelons:ND,
       followupDays: (h.visitReminderDays || null), notes:"" };
     h.visites.unshift(v);
   }
@@ -8150,7 +8153,14 @@ function renderVisiteVocale(h){
   const jour = (typeof todayISO === "function") ? todayISO() : "";
   const v = (h && Array.isArray(h.visites)) ? h.visites.find(x => x && x.vocale && x.date === jour) : null;
   if(!v) return "";
-  const l = (k, val) => '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)"><span style="color:#64748b">' + k + '</span><strong>' + escapeHtml(String(val || "—")) + '</strong></div>';
+  const nonRenseigne = (val) => val == null || val === "" || val === "—" || val === "Non renseigné";
+  const l = (k, val) => {
+    const vide = nonRenseigne(val);
+    const affichage = vide
+      ? '<span style="color:#94a3b8;font-weight:500;font-style:italic">Non renseigné ce jour</span>'
+      : '<strong>' + escapeHtml(String(val)) + '</strong>';
+    return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)"><span style="color:#64748b">' + k + '</span>' + affichage + '</div>';
+  };
   const corps = [
     l("Reine", v.reine), l("Reine vue", v.reineVue), l("Ponte", v.ponte), l("Couvain", v.couvain),
     l("Cellules royales", v.cellules), l("Force", v.force), l("Réserves", v.reserves),

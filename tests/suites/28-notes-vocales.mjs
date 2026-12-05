@@ -73,8 +73,8 @@ export default () => executerSuite('Bloc-notes vocal', async ({ page, origine, r
   });
   rapport.verifier('une visite vocale est créée', vis.vocale === true);
   rapport.verifier('cases appliquées (reineVue/ponte/couvain)', vis.reineVue === 'Oui' && vis.ponte === 'Faible' && vis.couvain === 'Abondant', JSON.stringify(vis));
-  rapport.verifier('les cases non dictées gardent une valeur par défaut valide',
-    await page.evaluate(() => { const v = trouverRucheParCode('RUCHE-002').visites.find(x => x.vocale); return v.force === 'Forte' && v.reserves === 'Bonnes'; }));
+  rapport.verifier('les cases NON dictées restent « Non renseigné » (rien d\'inventé)',
+    await page.evaluate(() => { const v = trouverRucheParCode('RUCHE-002').visites.find(x => x.vocale); return v.force === 'Non renseigné' && v.reserves === 'Non renseigné' && v.varroa === 'Non renseigné'; }));
   rapport.verifier('un score est calculé', vis.aScore === true);
   rapport.verifier('cases remplies renvoyées', Array.isArray(vis.faits) && vis.faits.length === 3, JSON.stringify(vis.faits));
 
@@ -92,6 +92,7 @@ export default () => executerSuite('Bloc-notes vocal', async ({ page, origine, r
     await page.evaluate(() => renderVisiteVocale({ code: 'ZZ', visites: [] }) === ''));
   const htmlVis = await page.evaluate(() => renderVisiteVocale(trouverRucheParCode('RUCHE-002')));
   rapport.verifier('affiche le titre et une valeur dictée', /Visite dictée/.test(htmlVis) && /Abondant/.test(htmlVis), htmlVis.slice(0, 60));
+  rapport.verifier('les lignes non dictées affichent « Non renseigné ce jour »', /Non renseigné ce jour/.test(htmlVis));
 
   rapport.section('Renommer une ruche');
   rapport.verifier('renommerRuche existe', await page.evaluate(() => typeof renommerRuche === 'function'));

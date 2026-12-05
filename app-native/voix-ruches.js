@@ -113,6 +113,62 @@
     return new RegExp("(^|\\s)(" + motif + ")($|\\s)").test(n);
   }
 
+  // Distance d'édition (Levenshtein) entre deux mots normalisés.
+  function distanceMots(a, b) {
+    a = a || ""; b = b || "";
+    if (a === b) return 0;
+    var la = a.length, lb = b.length;
+    if (!la) return lb; if (!lb) return la;
+    var ligne = [], i, j;
+    for (j = 0; j <= lb; j++) ligne[j] = j;
+    for (i = 1; i <= la; i++) {
+      var prec = ligne[0]; ligne[0] = i;
+      for (j = 1; j <= lb; j++) {
+        var tmp = ligne[j];
+        ligne[j] = Math.min(
+          ligne[j] + 1,            // suppression
+          ligne[j - 1] + 1,        // insertion
+          prec + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1) // substitution
+        );
+        prec = tmp;
+      }
+    }
+    return ligne[lb];
+  }
+
+  // Tolérance d'erreur selon la longueur du mot (Vosk peut mal transcrire un
+  // nom propre : « coline » entendu « colline », « câline »…).
+  function toleranceMot(mot) {
+    var L = mot.length;
+    if (L <= 3) return 0;   // trop court : exact seulement (évite les faux positifs)
+    if (L <= 5) return 1;
+    if (L <= 8) return 2;
+    return 3;
+  }
+
+  // Rapproche une clé de ruche (éventuellement en plusieurs mots) des mots
+  // réellement entendus. Renvoie la distance totale si TOUS les mots de la clé
+  // trouvent un mot proche, sinon null (pas de correspondance).
+  // capTol borne la tolérance par mot. Sans marqueur « ruche », on reste strict
+  // (capTol = 1 : homophones très proches seulement, pour éviter « la colonie »
+  // ≈ « coline »). Avec marqueur, pleine tolérance.
+  function distanceCle(cle, motsEntendus, capTol) {
+    var motsCle = String(cle || "").split(" ").filter(Boolean);
+    if (!motsCle.length || !motsEntendus.length) return null;
+    if (capTol == null) capTol = Infinity;
+    var total = 0;
+    for (var i = 0; i < motsCle.length; i++) {
+      var cw = motsCle[i], tol = Math.min(toleranceMot(cw), capTol), meilleur = Infinity;
+      for (var j = 0; j < motsEntendus.length; j++) {
+        var d = distanceMots(cw, motsEntendus[j]);
+        if (d < meilleur) meilleur = d;
+      }
+      if (meilleur > tol) return null;
+      total += meilleur;
+    }
+    return total;
+  }
+
   // Interprète le texte reconnu -> intention + éventuelle ruche.
   function analyser(texte, ruches) {
     var n = normaliser(texte);
@@ -126,6 +182,16 @@
     if (contient(n, "mettre en pause|en pause|pause|attends|attendez|une minute|une seconde|stop|arrete|arreter|terminer|termine|j ai fini|c est termine")) return { intent: "PAUSE", texte: n };
     if (contient(n, "annuler")) return { intent: "ANNULER", texte: n };
 
+    // La phrase ADRESSE-t-elle une ruche ? (sinon, pendant la dictée d'une
+    // observation, on ne doit pas changer de ruche par erreur : « la colonie »
+    // ne doit pas rouvrir la ruche « Coline »). Vrai si elle contient « ruche »,
+    // un verbe d'ouverture, « numéro », OU si elle est très courte (le nom seul).
+    var motsEntendus = n.split(" ").filter(Boolean);
+    var marqueurAdresse = /(^|\s)(ruche|ruchette|commence|commencer|commencez|ouvre|ouvrir|ouvrez|passe|passer|passez|va|aller|numero)(\s|$)/.test(n);
+    var estAdresse = marqueurAdresse || motsEntendus.length <= 2;
+    if (!estAdresse) return { intent: "INCONNU", texte: n };
+
+    // 1) Correspondance EXACTE (mot entier contenu dans la phrase) — prioritaire.
     var cand = null, bestLen = 0;
     (ruches || []).forEach(function (h) {
       clesRuche(h).forEach(function (cle) {
@@ -134,6 +200,22 @@
       });
     });
     if (cand) return { intent: "RUCHE", ruche: cand, texte: n };
+
+    // 2) Correspondance APPROCHÉE : Vosk (dictée libre) peut mal transcrire un
+    //    nom (« coline » → « colline », « câline »…). On rapproche par distance
+    //    d'édition. On retient la ruche la plus proche (puis la clé la plus longue).
+    var capTol = marqueurAdresse ? Infinity : 1;
+    var best = null, bestDist = Infinity, bestCleLen = 0;
+    (ruches || []).forEach(function (h) {
+      clesRuche(h).forEach(function (cle) {
+        var d = distanceCle(cle, motsEntendus, capTol);
+        if (d == null) return;
+        if (d < bestDist || (d === bestDist && cle.length > bestCleLen)) {
+          bestDist = d; best = h; bestCleLen = cle.length;
+        }
+      });
+    });
+    if (best) return { intent: "RUCHE", ruche: best, texte: n, approx: true };
     return { intent: "INCONNU", texte: n };
   }
 

@@ -65,6 +65,27 @@ t("« annuler » → ANNULER", a("annuler").intent === "ANNULER");
 t("« il fait beau aujourd'hui » → INCONNU", a("il fait beau aujourd'hui").intent === "INCONNU");
 t("texte vide → INCONNU", a("").intent === "INCONNU");
 
+console.log("Reconnaissance d'un nom propre (tolérante à la transcription Vosk)");
+const ruchesNom = [
+  { code: "RUCHE-021", name: "Coline" },
+  { code: "RUCHE-022", name: "Louise" },
+  { code: "RUCHE-023", name: "Ruche du Chêne" }
+];
+function an(txt) { return V.analyser(txt, ruchesNom); }
+t("« coline » (exact) → RUCHE Coline", (() => { const r = an("coline"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-021"; })(), an("coline"));
+t("« colline » (mal transcrit) → RUCHE Coline", (() => { const r = an("colline"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-021"; })(), an("colline"));
+t("« câline » (mal transcrit) → RUCHE Coline", (() => { const r = an("câline"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-021"; })(), an("câline"));
+t("« ruche coline » → RUCHE Coline", (() => { const r = an("ruche coline"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-021"; })());
+t("« commence la ruche louise » → RUCHE Louise", (() => { const r = an("commence la ruche louise"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-022"; })());
+t("« ruchette louise » → RUCHE Louise", (() => { const r = an("ruchette louise"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-022"; })(), an("ruchette louise"));
+// Non-confusion : en pleine dictée (phrase longue sans « ruche »), on NE change
+// PAS de ruche même si un mot ressemble à un nom.
+t("« la colonie est forte et belle » (dictée) → PAS de changement de ruche", an("la colonie est forte et belle").intent === "INCONNU", an("la colonie est forte et belle"));
+t("« beaucoup de couvain normal » (dictée) → INCONNU", an("beaucoup de couvain normal").intent === "INCONNU", an("beaucoup de couvain normal"));
+t("« la colonie » (court, sans ruche) → PAS Coline (flou strict)", an("la colonie").intent === "INCONNU", an("la colonie"));
+// Mais avec le mot « ruche », on accepte le rapprochement même imparfait.
+t("« ruche colonie » (avec marqueur) → RUCHE Coline", (() => { const r = an("ruche colonie"); return r.intent === "RUCHE" && r.ruche.code === "RUCHE-021"; })(), an("ruche colonie"));
+
 console.log("Lecture d'une visite (étape C2, tolérante aux fautes)");
 function av(txt) { return V.analyserVisite(txt); }
 function champ(txt, cle, val) {
